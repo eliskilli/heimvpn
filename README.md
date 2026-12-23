@@ -11,6 +11,8 @@ normales Surfen, damit Netze, die VPNs erkennen und drosseln, nicht eingreifen.
 Beim Verbinden misst HeimVPN beide Wege und nimmt den mit mehr **Tempo**. Fällt er aus oder wird er gedrosselt,
 wechselt es von selbst.
 
+**Fertige Programme:** [neuestes Release](https://github.com/eliskilli/heimvpn/releases/latest)
+
 ## 1. Server zuhause einrichten
 
 Du brauchst einen Linux-Server mit systemd (PC: `heimvpn-linux-amd64`, Raspberry Pi mit 64 Bit: `heimvpn-linux-arm64`)
@@ -98,4 +100,8 @@ go build -o /tmp/web ./test/web && sudo test/netns.sh dist/heimvpn-linux-amd64 /
 `test/netns.sh` baut ein Netz mit einem drosselnden Anbieter nach und prüft Tarnung, Tempo, Wechsel und Lecks.
 Den Aufbau beschreibt [docs/design.md](docs/design.md).
 
-HeimVPN nutzt [sing-box](https://github.com/SagerNet/sing-box) (GPLv3). Gibst du das Programm weiter, gilt dafür die GPLv3.
+## Lizenz
+
+HeimVPN ist freie Software unter der [GPLv3](LICENSE), ohne jede Gewährleistung. Es baut auf
+[sing-box](https://github.com/SagerNet/sing-box) auf, ist aber kein Teil dieses Projekts und steht in keiner Verbindung
+zu ihm. Die Lizenzen aller eingebauten Bibliotheken liegen jedem Release als `LIZENZEN.txt` bei.
