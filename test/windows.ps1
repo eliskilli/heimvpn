@@ -8,6 +8,7 @@ $script:failed = $false
 function Check($name, $got, $want) {
   if ("$got" -eq "$want") { Write-Host "  ok      $name" } else { Write-Host "  FEHLER  ${name}: '$got' statt '$want'"; $script:failed = $true }
 }
+function Reach($url) { curl.exe -s -m 6 -o NUL $url; if ($LASTEXITCODE -eq 0) { 'offen' } else { 'gesperrt' } }
 function Fetch($url) { $r = curl.exe -s -m 8 $url; "$r" }
 
 $route = Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
@@ -27,6 +28,7 @@ try {
   Start-Sleep 2
 
   Write-Host '1. Vorher'
+  Check 'Internet geht direkt' (Reach 'http://1.1.1.1/') 'offen'
   Check 'Tunneladresse ist ohne VPN nicht erreichbar' (Fetch 'http://10.255.77.1:8080/') ''
 
   Write-Host '2. Verbinden'
@@ -44,11 +46,19 @@ try {
   Check 'Internetverkehr geht in den Tunnel' (Find-NetRoute -RemoteIPAddress 8.8.8.8 | Select-Object -First 1).InterfaceAlias 'heimvpn'
   Check 'Namen löst der Server auf' (Resolve-DnsName internet.test -Type A -DnsOnly -ErrorAction SilentlyContinue | Select-Object -First 1).IPAddress '198.51.100.7'
 
-  Write-Host '4. Trennen'
-  Stop-Process $client; Start-Sleep 4
+  Write-Host '4. Falsche Route aus dem fremden WLAN (TunnelVision)'
+  route.exe add 1.1.1.1 mask 255.255.255.255 $route.NextHop | Out-Null
+  Check 'Umweg am Tunnel vorbei ist gesperrt' (Reach 'http://1.1.1.1/') 'gesperrt'
+
+  Write-Host '5. Absturz'
+  Stop-Process $client -Force; Start-Sleep 3
   Check 'Adapter ist weg' (Get-NetAdapter -Name heimvpn -ErrorAction SilentlyContinue).Status ''
-  Check 'Internet geht wieder direkt' (curl.exe -s -m 15 -o NUL -w '%{http_code}' https://github.com) '200'
+  Check 'Internet bleibt gesperrt' (Reach 'http://1.1.1.1/') 'gesperrt'
+  Check 'Namensauflösung bleibt gesperrt' ([bool](Resolve-DnsName github.com -Type A -DnsOnly -QuickTimeout -ErrorAction SilentlyContinue)) 'False'
+  & $Exe unlock
+  Check 'Sperre lässt sich aufheben' (Reach 'http://1.1.1.1/') 'offen'
 } finally {
+  & $Exe unlock
   $started | Where-Object { -not $_.HasExited } | Stop-Process -ErrorAction SilentlyContinue
   if ($script:failed) { Get-ChildItem $dir -Include client.*, server.log, server.out -Recurse | ForEach-Object { Write-Host "--- $($_.Name)"; Get-Content $_ -Tail 25 } }
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"os"
 	"os/exec"
@@ -17,30 +18,56 @@ const (
 	binaryPath = "/usr/local/bin/heimvpn"
 	unitName   = "heimvpn.service"
 	unitPath   = "/etc/systemd/system/" + unitName
+	sysctlPath = "/etc/sysctl.d/90-heimvpn.conf"
 )
 
+// Der Dienst ist aus dem Internet erreichbar und bekommt deshalb nur das Nötigste: einen eigenen Benutzer ohne Rechte,
+// den Port 443 und Lesezugriff auf seine Server-Datei, die systemd ihm übergibt.
 const unit = `[Unit]
 Description=HeimVPN Server
 Wants=network-online.target
 After=network-online.target
 
 [Service]
-ExecStart=` + binaryPath + ` server run
+LoadCredential=server.json:%s
+ExecStart=` + binaryPath + ` server run -state ${CREDENTIALS_DIRECTORY}/server.json
 Restart=always
 RestartSec=3
 LimitNOFILE=65536
-CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_NET_ADMIN
+DynamicUser=yes
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 NoNewPrivileges=yes
-ProtectSystem=strict
-ProtectHome=yes
+UMask=0077
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+PrivateDevices=yes
 PrivateTmp=yes
-ProtectKernelModules=yes
+ProtectClock=yes
 ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProtectSystem=strict
+RemoveIPC=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+SystemCallErrorNumber=EPERM
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
 
 [Install]
 WantedBy=multi-user.target
 `
+
+// Größere Puffer für den HTTP/3-Weg. Der Dienst selbst darf sie ohne Root-Rechte nicht anfordern.
+const sysctl = "net.core.rmem_max = 7500000\nnet.core.wmem_max = 7500000\n"
 
 type SetupOptions struct {
 	StatePath  string
@@ -61,7 +88,7 @@ func Setup(ctx context.Context, o SetupOptions, out io.Writer) error {
 		return errors.New("systemd fehlt. Mit --no-service wird nur die Server-Datei angelegt, gestartet wird dann mit: heimvpn server run")
 	}
 	if _, err := os.Stat(o.StatePath); err == nil {
-		return fmt.Errorf("der Server ist schon eingerichtet (%s). Weitere Geräte: sudo heimvpn server add NAME", o.StatePath)
+		return fmt.Errorf("der Server ist schon eingerichtet (%s). Weitere Geräte: sudo heimvpn server add NAME, neue Version: server update", o.StatePath)
 	}
 	state, err := NewState(o.Host, o.SNI, o.PublicPort, o.ListenPort)
 	if err != nil {
@@ -90,19 +117,11 @@ func Setup(ctx context.Context, o SetupOptions, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := installBinary(); err != nil {
-		return fmt.Errorf("Programm konnte nicht nach %s kopiert werden: %w", binaryPath, err)
-	}
-	if err := os.WriteFile(unitPath, []byte(unit), 0o644); err != nil {
-		return err
-	}
 	if err := state.Save(o.StatePath); err != nil {
 		return err
 	}
-	for _, args := range [][]string{{"daemon-reload"}, {"enable", "--now", unitName}} {
-		if output, err := exec.Command("systemctl", args...).CombinedOutput(); err != nil {
-			return fmt.Errorf("systemctl %s: %s", strings.Join(args, " "), output)
-		}
+	if err := install(o.StatePath); err != nil {
+		return err
 	}
 	fmt.Fprintf(out, "\nDer Server läuft und startet nach einem Neustart von selbst.\n\n"+
 		"Jetzt im Router zwei Portfreigaben anlegen:\n"+
@@ -112,6 +131,43 @@ func Setup(ctx context.Context, o SetupOptions, out io.Writer) error {
 		fmt.Fprintf(out, "\nAuf diesem Rechner ist die Firewall ufw aktiv. Bitte zusätzlich ausführen:\n  sudo ufw allow %d\n", o.ListenPort)
 	}
 	return PrintAccess(out, state, o.Device)
+}
+
+// install bringt Programm und Dienst auf den Stand dieses Programms und startet ihn.
+func install(statePath string) error {
+	statePath, err := filepath.Abs(statePath)
+	if err != nil {
+		return err
+	}
+	if err := installBinary(); err != nil {
+		return fmt.Errorf("das Programm konnte nicht nach %s kopiert werden: %w", binaryPath, err)
+	}
+	if err := os.WriteFile(unitPath, fmt.Appendf(nil, unit, statePath), 0o644); err != nil {
+		return err
+	}
+	if err := os.WriteFile(sysctlPath, []byte(sysctl), 0o644); err != nil {
+		return err
+	}
+	if output, err := exec.Command("sysctl", "-q", "-p", sysctlPath).CombinedOutput(); err != nil {
+		log.Printf("Hinweis: Netzwerkpuffer bleiben klein, HTTP/3 kann langsamer sein: %s", output) // z. B. in Containern
+	}
+	for _, args := range [][]string{{"daemon-reload"}, {"enable", unitName}, {"restart", unitName}} {
+		if output, err := exec.Command("systemctl", args...).CombinedOutput(); err != nil {
+			return fmt.Errorf("systemctl %s: %s", strings.Join(args, " "), output)
+		}
+	}
+	return nil
+}
+
+// Update ersetzt Programm und Dienst. Geräte und Schlüssel bleiben.
+func Update(statePath string) error {
+	if os.Geteuid() != 0 {
+		return errors.New("bitte mit sudo starten")
+	}
+	if _, err := LoadState(statePath); err != nil {
+		return err
+	}
+	return install(statePath)
 }
 
 func portFree(port uint16) error {

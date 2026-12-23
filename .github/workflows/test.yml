@@ -18,14 +18,35 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: 1.27.5
       - run: go test $FLAGS ./internal/...
-      - run: go build $FLAGS -o heimvpn . && go build -o web ./test/web
-      - run: sudo apt-get install -y -qq tcpdump iproute2 iptables >/dev/null
-      - run: sudo test/netns.sh ./heimvpn ./web
+      - run: go build $FLAGS -o heimvpn . && go build -o web ./test/web && go build $FLAGS -o probe ./test/probe
+      - run: sudo apt-get install -y -qq tcpdump iproute2 iptables nftables bind9-dnsutils >/dev/null
+      - name: Tarnung, Tempo, Wegwechsel, Lecks
+        run: sudo test/netns.sh ./heimvpn ./web
+      - name: Angriffe, dreimal hintereinander
+        run: for i in 1 2 3; do sudo test/angriff.sh ./heimvpn ./web ./probe || exit 1; done
+
+  scan:
+    name: Bekannte Schwachstellen und Fuzzing
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: 1.27.5
+      - run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+      - name: Linux
+        run: govulncheck -tags with_gvisor,with_quic,with_utls,badlinkname,tfogo_checklinkname0 .
+      - name: Windows
+        if: always()
+        run: GOOS=windows CGO_ENABLED=0 govulncheck -tags with_gvisor,with_quic,with_utls,badlinkname,tfogo_checklinkname0 .
+      - name: Kaputte Zugangslinks
+        run: go test -run xxx -fuzz FuzzParse -fuzztime 60s ./internal/profile
 
   windows:
     name: Echtes Windows
@@ -34,8 +55,8 @@ jobs:
     env:
       CGO_ENABLED: 0
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: 1.27.5
       - run: go build -tags "with_gvisor,with_quic,with_utls,badlinkname,tfogo_checklinkname0" -ldflags "-checklinkname=0" -o HeimVPN.exe .
@@ -46,12 +67,36 @@ jobs:
   testserver:
     name: testserver.sh mit echtem systemd
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
+    env:
+      CGO_ENABLED: 0
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: 1.27.5
+      - run: go build $FLAGS -o heimvpn-neu .
       - name: Einrichten und beide Wege messen
         run: |
-          sudo ./testserver.sh "$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')" >ausgabe.txt || { grep -v heimvpn:// ausgabe.txt; sudo journalctl -u heimvpn --no-pager | tail -20; exit 1; }
+          sudo BINARY=./heimvpn-neu ./testserver.sh "$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')" >ausgabe.txt || { grep -v heimvpn:// ausgabe.txt; sudo journalctl -u heimvpn --no-pager | tail -20; exit 1; }
           grep -v heimvpn:// ausgabe.txt
           heimvpn test "$(grep '^heimvpn://' ausgabe.txt)" | tee messung.txt
           [ "$(grep -c Mbit/s messung.txt)" = 2 ] || { sudo journalctl -u heimvpn --no-pager | tail -20; exit 1; }
+      - name: Rechte des Dienstes
+        run: |
+          pid=$(systemctl show -p MainPID --value heimvpn)
+          grep -E '^(Uid|CapEff|NoNewPrivs|Seccomp):' /proc/$pid/status
+          [ "$(awk '/^Uid:/ {print $2}' /proc/$pid/status)" != 0 ] || { echo "Dienst läuft als root"; exit 1; }
+          [ "$(awk '/^CapEff:/ {print $2}' /proc/$pid/status)" = 0000000000000400 ] || { echo "Dienst hat zu viele Rechte"; exit 1; }
+          sudo stat -c '%a %U %n' /etc/heimvpn/server.json
+          systemd-analyze security heimvpn | tail -1
+      - name: Gerät hinzufügen und wieder sperren
+        run: |
+          link=$(sudo heimvpn server add zweitgeraet | grep '^heimvpn://'); sleep 2
+          [ "$(heimvpn test "$link" | grep -c Mbit/s)" = 2 ] || { echo "neues Gerät kommt nicht hinein"; exit 1; }
+          sudo heimvpn server remove zweitgeraet; sleep 2
+          ! heimvpn test "$link" || { echo "gesperrtes Gerät kommt noch hinein"; exit 1; }
+      - name: Wechsel auf eine neue Version behält die Geräte
+        run: |
+          sudo ./heimvpn-neu server update; sleep 2
+          [ "$(heimvpn test "$(grep '^heimvpn://' ausgabe.txt)" | grep -c Mbit/s)" = 2 ]

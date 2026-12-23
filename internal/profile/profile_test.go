@@ -70,3 +70,21 @@ func TestAppLinksIPv6Host(t *testing.T) {
 		}
 	}
 }
+
+// Ein Link kommt per Chat oder QR-Code und kann alles Mögliche enthalten.
+func FuzzParse(f *testing.F) {
+	p := sample()
+	f.Add(p.Link())
+	f.Add("heimvpn://")
+	f.Add("heimvpn://e30")
+	f.Fuzz(func(t *testing.T, link string) {
+		p, err := Parse(link)
+		if err != nil {
+			return
+		}
+		again, err := Parse(p.Link())
+		if err != nil || *again != *p {
+			t.Fatalf("gültiger Link überlebt das Speichern nicht: %v", err)
+		}
+	})
+}

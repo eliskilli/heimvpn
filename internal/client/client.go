@@ -9,6 +9,8 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,6 +27,7 @@ import (
 	N "github.com/sagernet/sing/common/network"
 
 	"heimvpn/internal/engine"
+	"heimvpn/internal/guard"
 	"heimvpn/internal/profile"
 )
 
@@ -40,7 +43,7 @@ func config(p *profile.Profile, withAdapter bool) engine.M {
 				// Namen löst der Server zuhause auf, damit das fremde Netz keine Anfragen sieht.
 				{"type": "udp", "tag": "zuhause", "server": engine.Host, "detour": switchTag},
 				// Nur für die Adresse des Servers selbst, bevor der Tunnel steht.
-				{"type": "local", "tag": "vor-ort"},
+				bootstrapDNS(),
 			},
 			"final": "zuhause", "strategy": "ipv4_only",
 		},
@@ -81,12 +84,34 @@ func config(p *profile.Profile, withAdapter bool) engine.M {
 			addresses = append(addresses, "fd68:6569:6d76::1/126")
 		}
 		c["inbounds"] = []engine.M{{
-			"type": "tun", "tag": "adapter", "interface_name": "heimvpn",
+			"type": "tun", "tag": "adapter", "interface_name": guard.Adapter,
 			"address":    addresses,
 			"auto_route": true, "strict_route": true,
 		}}
 	}
+	if withAdapter && runtime.GOOS == "linux" {
+		// Daran erkennt die Notsperre die Verbindungen von HeimVPN selbst.
+		c["route"].(engine.M)["default_mark"] = guard.Mark
+	}
 	return c
+}
+
+// bootstrapDNS löst die Adresse des Servers auf. Mit systemd-resolved fragt HeimVPN dessen Quelle direkt, denn
+// Anfragen von systemd-resolved am Tunnel vorbei hält die Notsperre auf.
+func bootstrapDNS() engine.M {
+	if runtime.GOOS == "linux" && strings.Contains(readFile("/etc/resolv.conf"), "127.0.0.53") {
+		for line := range strings.Lines(readFile("/run/systemd/resolve/resolv.conf")) {
+			if fields := strings.Fields(line); len(fields) == 2 && fields[0] == "nameserver" {
+				return engine.M{"type": "udp", "tag": "vor-ort", "server": fields[1]}
+			}
+		}
+	}
+	return engine.M{"type": "local", "tag": "vor-ort", "prefer_go": true}
+}
+
+func readFile(path string) string {
+	raw, _ := os.ReadFile(path)
+	return string(raw)
 }
 
 // hasIPv6 meldet, ob das System IPv6 kennt. Ist es abgeschaltet, lehnt es auch die Adresse des Adapters ab.
@@ -265,11 +290,25 @@ type Session struct {
 	done    chan struct{}
 }
 
+// Connect schaltet zuerst die Notsperre ein, damit schon beim Aufbau nichts ungeschützt hinausgeht.
 func Connect(p *profile.Profile) (*Session, error) {
+	leftover := guard.Locked()
+	if err := guard.Lock(); err != nil {
+		return nil, fmt.Errorf("die Notsperre ließ sich nicht einschalten: %w", err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t, err := newTunnel(ctx, p, true)
+	if err == nil {
+		// Jetzt gibt es den Adapter, und die Sperre kann ihn freigeben.
+		if err = guard.Lock(); err != nil {
+			t.Close()
+		}
+	}
 	if err != nil {
 		cancel()
+		if !leftover { // Eine Sperre aus einem früheren Absturz hebt nur der Nutzer auf.
+			err = errors.Join(err, guard.Unlock())
+		}
 		return nil, err
 	}
 	s := &Session{tunnel: t, monitor: newMonitor(t, paths, defaultTiming), since: time.Now(), cancel: cancel, done: make(chan struct{})}
@@ -280,10 +319,15 @@ func Connect(p *profile.Profile) (*Session, error) {
 	return s, nil
 }
 
-func (s *Session) Close() {
+// Close trennt und hebt die Notsperre auf.
+func (s *Session) Close() error {
 	s.cancel()
 	<-s.done
 	s.tunnel.Close()
+	if err := guard.Unlock(); err != nil {
+		return fmt.Errorf("die Notsperre ließ sich nicht aufheben, ein Neustart des Rechners löst sie: %w", err)
+	}
+	return nil
 }
 
 func (s *Session) Remeasure() {

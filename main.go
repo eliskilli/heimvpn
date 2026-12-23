@@ -17,6 +17,7 @@ import (
 
 	"heimvpn/internal/client"
 	"heimvpn/internal/engine"
+	"heimvpn/internal/guard"
 	"heimvpn/internal/profile"
 	"heimvpn/internal/server"
 	"heimvpn/internal/ui"
@@ -28,6 +29,7 @@ Auf dem Gerät unterwegs:
   heimvpn                       Oberfläche öffnen
   heimvpn connect [LINK]        verbinden ohne Oberfläche
   heimvpn test [LINK]           nur messen, ändert nichts am System
+  heimvpn unlock                Internet nach einem Absturz ohne VPN freigeben
 
 Auf dem Server zuhause:
   sudo heimvpn server setup     einrichten (fragt nach allem Nötigen)
@@ -35,10 +37,11 @@ Auf dem Server zuhause:
   sudo heimvpn server link NAME     Link erneut anzeigen
   sudo heimvpn server remove NAME   Gerät sperren
   sudo heimvpn server list          Geräte anzeigen
+  sudo ./heimvpn-NEU server update  auf eine neue Version wechseln, Geräte bleiben
 `
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	if err := run(ctx, os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "\nFehler:", err)
@@ -59,6 +62,11 @@ func run(ctx context.Context, args []string) error {
 		return connect(ctx, args[1:])
 	case "test":
 		return test(ctx, args[1:])
+	case "unlock":
+		if !elevated() {
+			return errors.New(elevateHint)
+		}
+		return guard.Unlock()
 	case "server":
 		return serverCommand(ctx, args[1:])
 	case "help", "-h", "--help":
@@ -68,7 +76,7 @@ func run(ctx context.Context, args []string) error {
 	return fmt.Errorf("unbekannter Befehl %q\n\n%s", args[0], help)
 }
 
-func openUI(ctx context.Context) error {
+func openUI(ctx context.Context) (err error) {
 	if !elevated() {
 		return errors.New(elevateHint)
 	}
@@ -85,7 +93,7 @@ func openUI(ctx context.Context) error {
 		return err
 	}
 	defer stop()
-	defer app.Close()
+	defer func() { err = errors.Join(err, app.Close()) }()
 	fmt.Printf("HeimVPN läuft. Dieses Fenster offen lassen, Schließen trennt die Verbindung.\n\nOberfläche: %s\n\n", url)
 	openBrowser(url)
 	<-ctx.Done()
@@ -144,7 +152,7 @@ func test(ctx context.Context, args []string) error {
 	return nil
 }
 
-func connect(ctx context.Context, args []string) error {
+func connect(ctx context.Context, args []string) (err error) {
 	if !elevated() {
 		return errors.New(elevateHint)
 	}
@@ -156,7 +164,7 @@ func connect(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	defer session.Close()
+	defer func() { err = errors.Join(err, session.Close()) }()
 	fmt.Println("Verbinde. Mit Strg+C trennen.")
 	shown := ""
 	for {
@@ -203,6 +211,12 @@ func serverCommand(ctx context.Context, args []string) error {
 		for _, c := range state.Clients {
 			fmt.Println(c.Name)
 		}
+		return nil
+	case "update":
+		if err := server.Update(*statePath); err != nil {
+			return err
+		}
+		fmt.Println("Der Server läuft jetzt mit dieser Version.")
 		return nil
 	case "link":
 		return server.PrintAccess(os.Stdout, state, name)
