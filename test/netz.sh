@@ -12,7 +12,7 @@ check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: '$2' statt '$3'"; fi; 
 cleanup() {
   for n in $C $I $S $N; do ip netns pids $n 2>/dev/null | xargs -r kill 2>/dev/null; done
   wait 2>/dev/null
-  for n in $C $I $S $N; do ip netns del $n 2>/dev/null; rm -rf /etc/netns/$n; done
+  for n in $C $I $S $N ${P}d; do ip netns del $n 2>/dev/null; rm -rf /etc/netns/$n; done
   [ $FAIL = 0 ] && rm -rf "$W" || echo "Protokolle: $W"
 }
 trap cleanup EXIT

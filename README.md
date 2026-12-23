@@ -11,6 +11,9 @@ normales Surfen, damit Netze, die VPNs erkennen und drosseln, nicht eingreifen.
 Beim Verbinden misst HeimVPN beide Wege und nimmt den mit mehr **Tempo**. Fällt er aus oder wird er gedrosselt,
 wechselt es von selbst.
 
+Alles im Tunnel ist mit TLS 1.3 verschlüsselt, und eine **Notsperre** hält das Internet zu, falls das VPN ausfällt.
+Was geprüft ist und was HeimVPN nicht kann, steht in [docs/sicherheit.md](docs/sicherheit.md).
+
 **Fertige Programme:** [neuestes Release](https://github.com/eliskilli/heimvpn/releases/latest)
 
 ## 1. Server zuhause einrichten
@@ -36,11 +39,13 @@ Nimm einen DynDNS-Namen mit IPv6-Adresse, falls das fremde Netz IPv6 kann, oder 
 
 ## 2. Gerät verbinden
 
-**Windows:** ProtonVPN beenden, `HeimVPN.exe` starten und die Administrator-Abfrage bestätigen. Im Browser öffnet sich
-die Oberfläche: Link einfügen, speichern, **Verbinden**. Das schwarze Fenster offen lassen.
+**Windows:** ProtonVPN beenden, `HeimVPN.exe` starten und die Administrator-Abfrage bestätigen. Link einfügen,
+speichern, **Verbinden**. Das Schild zeigt beide Wege mit ihrem Tempo: Blau heißt verbunden, Gelb heißt, HeimVPN sucht
+einen neuen Weg, Rot-Weiß heißt gesperrt. Schließt du das Fenster, wird getrennt.
 Windows warnt beim ersten Start vor einem unbekannten Herausgeber, weil die Datei nicht signiert ist.
+Fehlt auf einem älteren Windows 10 die Komponente WebView2, öffnet sich die Oberfläche im Browser.
 
-**Linux:**
+**Linux** (braucht das Paket `nftables`):
 ```bash
 sudo ./heimvpn-linux-amd64 connect 'heimvpn://…'
 ```
@@ -78,12 +83,27 @@ sudo heimvpn server add handy
 sudo heimvpn server remove handy
 ```
 
+## Neue Version
+
+**Windows:** die alte `HeimVPN.exe` durch die neue ersetzen, der Zugang bleibt gespeichert.
+
+**Server:** die neue Datei herunterladen und damit aktualisieren. Geräte und Links bleiben gültig.
+```bash
+chmod +x heimvpn-linux-amd64
+```
+```bash
+sudo ./heimvpn-linux-amd64 server update
+```
+
 ## Wenn es nicht geht
 
 | Anzeige | Bedeutung |
 |---|---|
 | Beide Wege „keine Antwort“ | Portfreigabe fehlt, falsche Adresse oder DS-Lite |
 | Nur HTTP/3 geht nicht | Netz sperrt UDP oder die UDP-Freigabe fehlt. HTTPS reicht. |
+| „Internet gesperrt“ | HeimVPN wurde nicht normal beendet. Neu verbinden oder „Internet ohne VPN freigeben“ drücken. Unter Linux: `sudo heimvpn unlock` |
+| Anmeldeseite im Hotel oder Zug erscheint nicht | Erst trennen, dort anmelden, dann verbinden |
+| Drucker oder NAS im fremden Netz weg | Gewollt: Solange du verbunden bist, geht nur Verkehr durch den Tunnel. |
 | Beide Wege gleich langsam | Meist der Upload zuhause, die Obergrenze für alles. Sonst drosselt das Netz auch normales HTTPS. |
 
 Protokoll des Servers:
@@ -95,7 +115,7 @@ journalctl -u heimvpn -f
 
 - Webseiten sehen deine Heim-IP. Anonym wie mit ProtonVPN bist du nicht.
 - Eine Tarnung ist keine Garantie: Viel Verkehr zu einem einzigen Privatanschluss kann auffallen.
-- Der Schutz vor ungetarntem Verkehr gilt, solange das Programm läuft. Nach dem Beenden geht alles wieder direkt.
+- Die Notsperre gilt von „Verbinden“ bis „Trennen“, auch bei einem Absturz. Danach geht alles wieder direkt.
 - IPv6 wird im Tunnel abgelehnt, Programme weichen auf IPv4 aus.
 - Die Tarn-Webseite sollte im fremden Netz erlaubt sein und nicht selbst gedrosselt werden. Sie wird bei der
   Einrichtung festgelegt (`--sni`).
@@ -108,11 +128,15 @@ journalctl -u heimvpn -f
 ```bash
 go build -o /tmp/web ./test/web && sudo test/netns.sh dist/heimvpn-linux-amd64 /tmp/web
 ```
+```bash
+go build -tags with_quic -ldflags=-checklinkname=0 -o /tmp/probe ./test/probe && sudo test/angriff.sh dist/heimvpn-linux-amd64 /tmp/web /tmp/probe
+```
 
 **Neues Release:** auf GitHub unter *Actions → Release → Run workflow* die Version eingeben. GitHub baut und
 veröffentlicht dann alles selbst.
 
 `test/netns.sh` baut ein Netz mit einem drosselnden Anbieter nach und prüft Tarnung, Tempo, Wechsel und Lecks.
+`test/angriff.sh` greift HeimVPN in demselben Netz an.
 Den Aufbau beschreibt [docs/design.md](docs/design.md).
 
 ## Lizenz

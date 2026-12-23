@@ -17,13 +17,21 @@ delete table inet heimvpn
 table inet heimvpn {
 	chain ausgang {
 		type filter hook output priority 0; policy drop;
-		oifname { "lo", "%s" } accept
-		meta mark %d accept
+		oifname { "lo", "%[1]s" } accept
+		meta mark %[2]d accept
 		ct direction reply accept
 		udp sport 68 udp dport 67 accept
 		udp sport 546 udp dport 547 accept
 		icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } accept
 		reject with icmpx admin-prohibited
+	}
+	chain weiterleitung { # Container und virtuelle Maschinen auf diesem Rechner
+		type filter hook forward priority 0; policy drop;
+		oifname { "lo", "%[1]s" } accept
+		oifname "docker*" accept
+		oifname "br-*" accept
+		oifname "virbr*" accept
+		ct direction reply accept
 	}
 }
 `, Adapter, Mark)

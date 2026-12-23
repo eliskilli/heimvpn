@@ -77,9 +77,18 @@ on $C ip route del 10.3.0.0/24 via 10.1.0.1 dev eth0; stop_capture
 check "kein Paket am Tunnel vorbei" "$(tcpdump -nr "$W/route.pcap" 'dst host 10.3.0.2' 2>/dev/null | wc -l)" 0
 
 echo "5. Absturz: Programm wird hart beendet"
+# Ein Container auf dem Gerät, der über dessen Verbindung ins Netz geht.
+D=${P}d; ip netns add $D; on $D ip link set lo up
+on $C ip link add docker0 type veth peer name eth0 netns $D
+on $C ip addr add 172.30.0.1/24 dev docker0; on $C ip link set docker0 up
+on $D ip addr add 172.30.0.2/24 dev eth0; on $D ip link set eth0 up; on $D ip route add default via 172.30.0.1
+on $C sysctl -qw net.ipv4.ip_forward=1; on $C iptables -t nat -A POSTROUTING -s 172.30.0.0/24 -o eth0 -j MASQUERADE
+inside() { on $D curl -s -m 5 http://10.3.0.2/ip; }
+check "Container geht durch den Tunnel" "$(inside)" 10.2.0.2
 capture crash
 kill_in $C "$NAME" KILL; sleep 1
 check "Internet bleibt gesperrt" "$(fetch http://10.3.0.2/ip)" ""
+check "auch für den Container" "$(inside)" ""
 stop_capture
 check "kein Paket am Tunnel vorbei" "$(tcpdump -nr "$W/crash.pcap" 'dst host 10.3.0.2' 2>/dev/null | wc -l)" 0
 start_client && ok "neu verbinden geht trotz Sperre" || bad "neu verbinden geht nicht"
@@ -87,6 +96,7 @@ check "Internet geht wieder über Zuhause" "$(fetch http://internet.test/ip)" 10
 kill_in $C "$NAME" KILL; sleep 0.5
 on $C "$BIN" unlock >/dev/null 2>&1
 check "Sperre lässt sich von Hand aufheben" "$(fetch http://10.3.0.2/ip)" 10.1.0.2
+check "Gegenprobe: Container geht ohne Sperre direkt" "$(inside)" 10.1.0.2
 start_client; stop_client
 check "normales Trennen hinterlässt keine Sperre" "$(fetch http://10.3.0.2/ip)" 10.1.0.2
 verdict

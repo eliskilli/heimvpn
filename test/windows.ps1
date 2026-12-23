@@ -18,7 +18,7 @@ Add-Type -Namespace Win -Name Api -MemberDefinition '
 function Open-App { # startet wie ein Doppelklick und wartet auf das Fenster
   $app = Start-Process $Exe -PassThru; $app.Handle | Out-Null; $script:started += $app
   foreach ($i in 1..40) { $app.Refresh(); if ($app.MainWindowTitle -eq 'HeimVPN' -or $app.HasExited) { break }; Start-Sleep -Milliseconds 500 }
-  Start-Sleep 4
+  Start-Sleep 7
   $app
 }
 function Press($app, $keys) {
@@ -43,14 +43,19 @@ $lan = (Get-NetIPAddress -InterfaceIndex $route.InterfaceIndex -AddressFamily IP
 route.exe add 192.0.2.1 mask 255.255.255.255 $route.NextHop | Out-Null
 Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`r`n127.0.0.1 www.tarnung.test`r`n198.51.100.7 internet.test"
 
+# Der Server hat hier keinen eigenen Rechner. Ohne diese Regel liefe sein Verkehr im Kreis wieder in den Tunnel.
+$server = Join-Path $dir 'server.exe'; Copy-Item $Exe $server
+Set-NetFirewallProfile -All -Enabled True -DefaultInboundAction Allow -DefaultOutboundAction Allow
+New-NetFirewallRule -DisplayName 'HeimVPN-Test' -Direction Outbound -Program $server -Action Block | Out-Null
+
 $script:started = @()
 try {
   $started += Start-Process $Web -PassThru -NoNewWindow -ArgumentList '-http', '127.0.0.1:8081' -RedirectStandardError "$dir\web.log"
   $started += Start-Process $Web -PassThru -NoNewWindow -ArgumentList '-plain', "${lan}:8080", '-text', 'heimdienst'
   $state = "$dir\server.json"
-  & $Exe server setup -state $state -no-service -skip-check -host $lan -sni www.tarnung.test -device test -port 8443 -listen 8443 > "$dir\link.txt"
+  & $server server setup -state $state -no-service -skip-check -host $lan -sni www.tarnung.test -device test -port 8443 -listen 8443 > "$dir\link.txt"
   $link = (Select-String -Path "$dir\link.txt" -Pattern '^heimvpn://\S+').Matches[0].Value
-  $started += Start-Process $Exe -PassThru -NoNewWindow -ArgumentList 'server', 'run', '-state', $state -RedirectStandardError "$dir\server.log" -RedirectStandardOutput "$dir\server.out"
+  $started += Start-Process $server -PassThru -NoNewWindow -ArgumentList 'server', 'run', '-state', $state -RedirectStandardError "$dir\server.log" -RedirectStandardOutput "$dir\server.out"
   Start-Sleep 2
 
   Write-Host '1. Vorher'
