@@ -58,7 +58,7 @@ func (a *App) Handler(token string) http.Handler {
 	base := "/" + token
 	mux.HandleFunc("GET "+base+"/{$}", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Write(page)
@@ -117,7 +117,23 @@ func (a *App) Handler(token string) http.Handler {
 		}
 		return nil
 	})
-	return mux
+	return onlyLocal(mux)
+}
+
+// onlyLocal weist Anfragen ab, die eine fremde Webseite im Browser über einen eigenen Namen hierher lenkt.
+func onlyLocal(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host, _, _ := net.SplitHostPort(r.Host)
+		origin := r.Header.Get("Origin")
+		if host != "127.0.0.1" || (origin != "" && origin != "http://"+r.Host) {
+			http.Error(w, "nicht erlaubt", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+		w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (a *App) stop() error {
@@ -139,8 +155,9 @@ func (a *App) writeStatus(w http.ResponseWriter) {
 	a.mu.Lock()
 	reply := struct {
 		client.Status
-		Name string `json:"name"`
-		Host string `json:"host"`
+		Name  string `json:"name"`
+		Host  string `json:"host"`
+		Cover string `json:"cover"` // Webseite, als die sich der Server tarnt
 	}{Status: client.Status{State: client.Disconnected}}
 	if a.session != nil {
 		reply.Status = a.session.Status()
@@ -148,7 +165,7 @@ func (a *App) writeStatus(w http.ResponseWriter) {
 		reply.State = client.Blocked
 	}
 	if a.profile != nil {
-		reply.Name, reply.Host = a.profile.Name, a.profile.Host
+		reply.Name, reply.Host, reply.Cover = a.profile.Name, a.profile.Host, a.profile.SNI
 	}
 	reply.Error = a.lastErr
 	a.mu.Unlock()

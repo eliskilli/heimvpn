@@ -3,8 +3,11 @@ package guard
 import (
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
+
+	"golang.org/x/sys/unix"
 )
 
 // „add“ und „delete“ davor machen den Austausch einer alten Sperre zu einem einzigen Schritt ohne Lücke.
@@ -45,6 +48,19 @@ func Unlock() error {
 		return nil
 	}
 	return nft("", "delete", "table", "inet", "heimvpn")
+}
+
+// Acquire sorgt dafür, dass HeimVPN nur einmal läuft. Nach einem Absturz gibt das Betriebssystem den Platz frei.
+func Acquire() (release func(), err error) {
+	file, err := os.OpenFile("/run/heimvpn.lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		file.Close()
+		return nil, ErrRunning
+	}
+	return func() { file.Close() }, nil
 }
 
 func Locked() bool { return nft("", "list", "table", "inet", "heimvpn") == nil }

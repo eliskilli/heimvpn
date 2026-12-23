@@ -6,123 +6,224 @@
 <style>
   :root {
     color-scheme: light dark;
-    --bg: light-dark(#f4f5f2, #161917); --card: light-dark(#fff, #1f2421); --ink: light-dark(#1b211d, #e9ede9);
-    --soft: light-dark(#59645c, #a0aca3); --line: light-dark(#dde1db, #333b36);
-    --accent: light-dark(#1d6b45, #6fce9c); --on-accent: light-dark(#fff, #0d1f15);
-    --warn: light-dark(#8a5300, #f0b45c); --bad: light-dark(#a3271c, #ff9a8d);
+    --blau: #0b4f9e; --gelb: #f7b500; --rot: #c1121c; --aus: #4a555e;
+    --grund: light-dark(#eceff1, #1c2226); --schrift: light-dark(#1c2226, #eef1f3); --leise: light-dark(#53606a, #a9b4bc);
+    --linie: light-dark(#c9d0d5, #3b454c); --feld: light-dark(#fff, #12171a); --knopf: light-dark(#0b4f9e, #a9cdf7); --auf-knopf: light-dark(#fff, #0d2036);
+    --fehler: light-dark(#a80f18, #ff9d97);
   }
   * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, "Segoe UI", sans-serif; }
-  main { width: 100%; max-width: 440px; display: grid; gap: 16px; }
-  section { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 24px; }
-  h1 { font-size: 26px; line-height: 1.2; margin: 0 0 4px; }
-  h2 { font-size: 16px; margin: 0 0 12px; }
-  p { margin: 0; color: var(--soft); }
-  #dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; background: var(--soft); margin-right: 10px; vertical-align: 3px; }
-  [data-state="verbunden"] #dot { background: var(--accent); }
-  [data-state="misst"] #dot, [data-state="sucht"] #dot { background: var(--warn); }
-  button { font: inherit; font-weight: 600; min-height: 48px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--ink); padding: 0 18px; cursor: pointer; }
-  button.main { width: 100%; margin-top: 20px; }
-  button.main, form button { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-  [data-state]:not([data-state="getrennt"]) button.main { background: transparent; color: var(--ink); border-color: var(--line); }
-  button:disabled { opacity: .55; cursor: default; }
-  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-  .path { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 12px 0; border-top: 1px solid var(--line); }
-  .path b, .path .tag { text-align: right; }
-  .path b { font-variant-numeric: tabular-nums; }
-  .path small { color: var(--soft); font-size: 14px; }
-  .path .bad { grid-column: 1 / -1; color: var(--bad); }
-  .path .tag { color: var(--accent); font-weight: 600; }
-  #speed { font-variant-numeric: tabular-nums; margin-top: 12px; }
-  #error { color: var(--bad); border-color: var(--bad); padding: 14px 18px; }
-  label { display: block; font-weight: 600; margin-bottom: 6px; }
-  textarea { width: 100%; min-height: 96px; font: 13px/1.4 ui-monospace, Consolas, monospace; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); resize: vertical; }
-  form button { margin-top: 12px; width: 100%; }
-  .row { display: flex; gap: 12px; flex-wrap: wrap; } .row button { flex: 1; }
+  body { margin: 0; padding: 16px; background: var(--grund); color: var(--schrift); font: 15px/1.45 Bahnschrift, "DIN Alternate", Barlow, system-ui, sans-serif; }
+  main { max-width: 440px; margin: 0 auto; display: grid; gap: 16px; }
+  p, h1, h2, dl, dd { margin: 0; }
   [hidden] { display: none !important; }
+  .unsichtbar { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+  /* Schild */
+  .schild { --schild: var(--aus); --weiss: #fff; --mitte: transparent; position: relative; padding: 20px 20px 16px; border-radius: 18px; background: var(--schild); color: var(--weiss); text-align: center; transition: background .35s; }
+  .schild::before { content: ""; position: absolute; inset: 6px; border: 3px solid var(--weiss); border-radius: 13px; pointer-events: none; }
+  [data-state="misst"] .schild, [data-state="verbunden"] .schild { --schild: var(--blau); --mitte: var(--blau); }
+  [data-state="sucht"] .schild { --schild: var(--gelb); --weiss: #16191b; }
+  [data-state="gesperrt"] .schild { --schild: #fff; --weiss: #16191b; }
+  [data-state="gesperrt"] .schild::before { border-color: var(--rot); border-width: 9px; }
+  .ziel { font-size: 34px; line-height: 1.1; font-weight: 600; }
+  .ort { overflow-wrap: anywhere; font-stretch: 85%; }
+  .karte { display: grid; grid-template-columns: 1fr 120px 1fr; align-items: center; margin: 8px 0 4px; }
+  .karte svg { display: block; width: 120px; height: 208px; overflow: visible; }
+  .weg { display: grid; gap: 1px; font-stretch: 85%; opacity: .85; }
+  .weg.aktiv { opacity: 1; }
+  .weg:first-child { justify-items: end; text-align: right; } .weg:last-child { justify-items: start; text-align: left; }
+  .weg strong { font-size: 34px; line-height: 1.05; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .weg.zu strong { font-size: 20px; line-height: 1.3; }
+  .weg b { margin-top: 7px; padding: 1px 8px 0; border: 2px solid; border-radius: 5px; font-weight: 600; }
+  svg path { fill: none; stroke: var(--weiss); stroke-width: 5; stroke-linejoin: round; transition: stroke-width .35s; }
+  svg .pfeil { fill: var(--weiss); stroke: none; }
+  svg .markierung { stroke: var(--mitte); stroke-width: 2; stroke-dasharray: 9 8; opacity: 0; }
+  svg .aktiv .fahrbahn, [data-state="verbunden"] svg .stamm { stroke-width: 15; }
+  svg .aktiv .markierung { opacity: 1; }
+  .fluss svg .aktiv .markierung { animation: fahrt .7s linear infinite; }
+  [data-state="misst"] svg .fahrbahn, [data-state="sucht"] svg g:not(.zu) .fahrbahn { stroke-width: 7; stroke-dasharray: 20 14; animation: fahrt .8s linear infinite; }
+  svg rect, svg .ende { display: none; }
+  svg rect { fill: var(--rot); stroke: #fff; stroke-width: 3; }
+  svg .zu rect, svg .zu .ende { display: block; } svg .zu .frei { display: none; }
+  @keyframes fahrt { to { stroke-dashoffset: -34; } }
+  .sperre { margin: 26px auto 18px; width: 200px; height: 34px; border: 3px solid #16191b; border-radius: 4px; background: repeating-linear-gradient(115deg, var(--rot) 0 24px, #fff 24px 48px); }
+
+  /* Zustand */
+  h1 { font-size: 27px; line-height: 1.2; font-weight: 600; }
+  .zustand p { color: var(--leise); margin-top: 3px; }
+  .tempo { display: flex; gap: 20px; margin-top: 8px; font-variant-numeric: tabular-nums; }
+  .tempo span { color: var(--leise); }
+  button { font: inherit; font-weight: 600; min-height: 48px; padding: 0 18px; border-radius: 8px; border: 2px solid var(--knopf); background: var(--knopf); color: var(--auf-knopf); cursor: pointer; }
+  button.umriss { background: transparent; color: var(--schrift); border-color: var(--leise); }
+  button.text { min-height: 36px; padding: 0; border: 0; background: none; color: var(--knopf); text-decoration: underline; text-underline-offset: 3px; }
+  button:active:not(:disabled) { translate: 0 1px; }
+  button:disabled { opacity: .55; cursor: default; }
+  :focus-visible { outline: 3px solid var(--gelb); outline-offset: 2px; box-shadow: 0 0 0 2px var(--schrift); }
+  .knoepfe { display: grid; gap: 10px; }
+  .hinweis { color: var(--leise); font-size: 14px; text-align: center; }
+  .fehler { padding: 12px 14px; border-left: 5px solid var(--fehler); background: var(--feld); overflow-wrap: anywhere; }
+  dl { display: grid; border-top: 1px solid var(--linie); }
+  dl div { display: grid; grid-template-columns: 132px 1fr; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--linie); }
+  dt { color: var(--leise); } dd { overflow-wrap: anywhere; }
+  .neben { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  form { display: grid; gap: 10px; }
+  label { font-weight: 600; }
+  textarea { width: 100%; min-height: 104px; padding: 10px; font: 13px/1.4 Consolas, ui-monospace, monospace; border-radius: 8px; border: 2px solid var(--leise); background: var(--feld); color: var(--schrift); resize: vertical; }
+  @media (max-width: 380px) { .karte { grid-template-columns: 1fr 96px 1fr; } .karte svg { width: 96px; } .ziel { font-size: 29px; } dl div { grid-template-columns: 1fr; gap: 0; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
 </style>
 <body data-state="getrennt">
 <main>
-  <section aria-live="polite">
-    <h1><span id="dot"></span><span id="title">Getrennt</span></h1>
-    <p id="detail"></p>
-    <p id="speed" hidden></p>
-    <button class="main" id="toggle">Verbinden</button>
+  <section class="schild" aria-label="Wege nach Hause">
+    <p class="ziel" id="ziel">Zuhause</p>
+    <p class="ort" id="ort"></p>
+    <div class="karte" id="karte">
+      <div class="weg" id="weg-https"></div>
+      <svg viewBox="0 0 120 208" aria-hidden="true">
+        <path class="stamm" d="M60 208V176"/><path class="stamm" d="M60 46V22"/><path class="pfeil" d="M60 0L82 27H38Z"/>
+        <g id="spur-https"><path class="fahrbahn frei" d="M60 177L22 146V76L60 45"/><path class="fahrbahn ende" d="M60 177L22 146V104"/><path class="markierung" d="M60 204V177L22 146V76L60 45V28"/><rect x="5" y="98" width="34" height="12" rx="2"/></g>
+        <g id="spur-http3"><path class="fahrbahn frei" d="M60 177L98 146V76L60 45"/><path class="fahrbahn ende" d="M60 177L98 146V104"/><path class="markierung" d="M60 204V177L98 146V76L60 45V28"/><rect x="81" y="98" width="34" height="12" rx="2"/></g>
+      </svg>
+      <div class="weg" id="weg-http3"></div>
+    </div>
+    <div class="sperre" id="sperre" hidden></div>
+    <p class="ort" id="start"></p>
   </section>
-  <section id="error" role="alert" hidden></section>
-  <section id="paths" hidden>
-    <h2>Gemessene Wege</h2>
-    <div id="list"></div>
-    <button id="measure">Neu messen</button>
+
+  <section class="zustand">
+    <div aria-live="polite"><h1 id="title"></h1><p id="detail"></p></div>
+    <div class="tempo" id="speed" hidden><div><span>Laden</span> <b id="down"></b></div><div><span>Senden</span> <b id="up"></b></div></div>
   </section>
-  <section id="setup" hidden>
-    <form>
-      <label for="link">Zugangslink</label>
-      <textarea id="link" name="link" placeholder="heimvpn://…" spellcheck="false" required></textarea>
-      <button>Zugang speichern</button>
-    </form>
-  </section>
-  <button id="change" hidden>Anderen Zugang einfügen</button>
+  <p class="fehler" id="error" role="alert" hidden></p>
+
+  <div class="knoepfe" id="actions">
+    <button id="toggle">Verbinden</button>
+    <button id="unlock" class="umriss" hidden>Internet ohne VPN freigeben</button>
+    <p class="hinweis" id="hint" hidden>Wenn du HeimVPN schließt, wird die Verbindung getrennt.</p>
+  </div>
+
+  <dl id="facts" hidden></dl>
+
+  <form id="setup" hidden>
+    <label for="link">Zugangslink</label>
+    <textarea id="link" name="link" placeholder="heimvpn://…" spellcheck="false" autocomplete="off" required aria-describedby="help"></textarea>
+    <p class="hinweis" id="help" style="text-align:left">Der Link ist wie ein Schlüssel. Gib ihn niemandem.</p>
+    <button>Zugang speichern</button>
+    <button type="button" class="umriss" id="cancel" hidden>Abbrechen</button>
+  </form>
+  <div class="neben" id="more"><button class="text" id="measure">Wege neu messen</button><button class="text" id="change">Anderen Zugang einfügen</button></div>
 </main>
 <script>
 const $ = id => document.getElementById(id);
-const names = { https: "HTTPS-Tarnung", http3: "HTTP/3-Tarnung" };
-const number = (n, digits = 1) => n.toLocaleString("de-DE", { maximumFractionDigits: digits });
-const text = (tag, value, cls) => Object.assign(document.createElement(tag), { textContent: value, className: cls || "" });
+const names = { https: "HTTPS", http3: "HTTP/3" };
+const number = n => n.toLocaleString("de-DE", { maximumFractionDigits: n < 10 ? 1 : 0 });
+const make = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text, className: cls || "" });
 const sentence = s => s.charAt(0).toUpperCase() + s.slice(1);
-let editing = false, busy = false, last = null, failed = 0;
+const shorten = s => s.length > 60 ? s.slice(0, 57) + "…" : s;
+let editing = false, busy = "", last = null, failed = 0, shown = "";
+
+const texts = {
+  getrennt: ["Getrennt", () => "Dein Internet läuft gerade ohne VPN."],
+  misst: ["Wege werden gemessen", () => "Das dauert etwa 10 Sekunden. Der schnellere Weg gewinnt."],
+  verbunden: ["Verbunden", s => `Dein Internet läuft über ${names[s.active]} nach Hause.`],
+  sucht: ["Umleitung wird gesucht", () => "Gerade geht kein Weg. Dein Internet bleibt gesperrt, bis wieder einer frei ist."],
+  gesperrt: ["Internet gesperrt", () => "HeimVPN wurde zuletzt nicht normal beendet. Damit nichts ungeschützt hinausgeht, ist das Internet zu."],
+  leer: ["Zugang einrichten", () => "Dein Server zeigt den Link, wenn du dort ein Gerät anlegst."],
+  ende: ["HeimVPN ist beendet", () => "Starte das Programm neu. Dieses Fenster kannst du schließen."],
+};
+
+function lane(path, result, s) {
+  const active = s.state === "verbunden" && s.active === path, dead = !!result && !result.ok;
+  $("spur-" + path).setAttribute("class", active ? "aktiv" : dead ? "zu" : "");
+  const box = $("weg-" + path);
+  box.className = `weg${active ? " aktiv" : ""}${dead ? " zu" : ""}`;
+  const parts = [];
+  if (result) parts.push(make("strong", dead ? "geht nicht" : number(result.mbit)));
+  if (result && !dead) parts.push(make("span", "Mbit/s"));
+  parts.push(make("b", names[path]));
+  if (result && !dead) parts.push(make("span", `Ping ${result.ping} ms`));
+  if (active) parts.push(make("span", "wird benutzt", "unsichtbar"));
+  box.replaceChildren(...parts);
+}
+
+function facts(s, results) {
+  const rows = [
+    ["Das Netz hier sieht", `den Namen ${s.cover} und die IP-Adresse deines Servers`],
+    ["Verschlüsselung", "TLS 1.3, Schlüssel des Servers geprüft"],
+    ["Notsperre", "an, auch wenn HeimVPN abstürzt"],
+    ["Namensauflösung", "läuft über Zuhause"],
+  ];
+  for (const r of results) if (!r.ok) rows.push([`${names[r.path]} geht nicht`, sentence(r.error)]);
+  if (s.state !== "verbunden") rows.splice(1, 1); // erst nach dem Verbinden bewiesen
+  return rows.map(([name, value]) => { const row = document.createElement("div"); row.append(make("dt", name), make("dd", value)); return row; });
+}
 
 function show(s) {
+  const has = !!s.host, form = !has || editing, on = ["misst", "verbunden", "sucht"].includes(s.state), blocked = s.state === "gesperrt";
   document.body.dataset.state = s.state;
-  const on = s.state !== "getrennt", has = !!s.host;
-  $("title").textContent = { getrennt: "Getrennt", misst: "Sucht den schnellsten Weg", verbunden: "Verbunden", sucht: "Verbindung unterbrochen" }[s.state];
-  $("detail").textContent = !has ? "Füge den Zugangslink von deinem Server ein." :
-    s.state === "verbunden" ? `Über ${names[s.active]} zu ${s.host}` :
-    s.state === "misst" ? "Das dauert etwa 10 Sekunden." :
-    s.state === "sucht" ? "Internetverkehr bleibt gesperrt, bis ein Weg wieder geht." : `Bereit für ${s.host}`;
-  $("toggle").textContent = on ? "Trennen" : "Verbinden";
-  $("toggle").hidden = !has; $("toggle").disabled = busy;
-  const now = Date.now(), speed = $("speed");
-  speed.hidden = !on;
-  if (on && last && last.since === s.since) {
+  const key = form && s.state === "getrennt" ? "leer" : s.state, [title, detail] = texts[key];
+  if (shown !== key + s.active) { $("title").textContent = title; $("detail").textContent = detail(s); shown = key + s.active; }
+  $("ort").textContent = blocked ? "für alles ohne VPN" : has ? shorten(s.host) : "noch kein Zugang";
+  $("start").textContent = blocked ? "" : s.name ? `Dieses Gerät: ${shorten(s.name)}` : "Dieses Gerät";
+  $("karte").hidden = blocked; $("sperre").hidden = !blocked;
+  $("ziel").textContent = blocked ? "Gesperrt" : "Zuhause";
+  const results = on ? s.results || [] : [];
+  for (const path in names) lane(path, results.find(r => r.path === path), s);
+
+  const now = Date.now(); let moving = false;
+  $("speed").hidden = s.state !== "verbunden";
+  if (on && last && last.since === s.since && now > last.at) {
     const rate = (a, b) => Math.max(0, a - b) * 8 / 1000 / (now - last.at);
-    speed.textContent = `↓ ${number(rate(s.received, last.received))} Mbit/s   ↑ ${number(rate(s.sent, last.sent))} Mbit/s`;
-  } else speed.textContent = "";
+    const down = rate(s.received, last.received), up = rate(s.sent, last.sent);
+    $("down").textContent = `${number(down)} Mbit/s`; $("up").textContent = `${number(up)} Mbit/s`;
+    moving = down + up > 0.05;
+  } else { $("down").textContent = $("up").textContent = "0 Mbit/s"; }
   last = { ...s, at: now };
+  document.body.classList.toggle("fluss", moving);
+
   $("error").hidden = !s.error; $("error").textContent = sentence(s.error || "");
-  const results = s.results || [];
-  $("paths").hidden = !on || !results.length;
-  $("measure").disabled = busy || s.state !== "verbunden";
-  $("list").replaceChildren(...results.map(r => {
-    const row = text("div", "", "path");
-    row.append(text("span", names[r.path]), text("b", r.ok ? `${number(r.mbit, r.mbit < 10 ? 1 : 0)} Mbit/s` : "geht nicht"));
-    if (r.ok) row.append(text("small", `Ping ${r.ping} ms`), text("small", r.path === s.active ? "aktiv" : "", "tag"));
-    else row.append(text("small", sentence(r.error), "bad"));
-    return row;
-  }));
-  $("setup").hidden = has && !editing;
-  $("change").hidden = !has || on || editing;
+  $("actions").hidden = form && !blocked;
+  $("toggle").hidden = !has; $("toggle").disabled = !!busy;
+  $("toggle").textContent = busy === "connect" ? "Verbinde …" : busy === "disconnect" ? "Trenne …" : on ? "Trennen" : "Verbinden";
+  $("toggle").className = on ? "umriss" : "";
+  $("unlock").hidden = !blocked; $("unlock").disabled = !!busy;
+  $("hint").hidden = !on;
+  $("facts").hidden = !on; $("facts").replaceChildren(...(on ? facts(s, results) : []));
+  $("setup").hidden = !form || on; $("cancel").hidden = !has;
+  $("more").hidden = form;
+  $("measure").hidden = !on; $("measure").disabled = !!busy || s.state !== "verbunden";
+  $("change").hidden = on || blocked;
+}
+
+function ended() {
+  document.body.dataset.state = "getrennt"; document.body.classList.remove("fluss");
+  [$("title").textContent, $("detail").textContent] = [texts.ende[0], texts.ende[1]()];
+  for (const id of ["speed", "error", "actions", "facts", "setup", "more"]) $(id).hidden = true;
 }
 
 async function call(name, body) {
-  if (name) { busy = true; $("toggle").disabled = true; }
+  if (name) { busy = name; if (last) show({ ...last, error: "" }); }
   try {
     const reply = await fetch(name || "status", name ? { method: "POST", body } : {});
-    if (name) busy = false;
     const s = await reply.json();
+    if (name) busy = "";
+    if (failed) shown = "";
     failed = 0; show(s); return s;
   } catch {
-    busy = false;
-    if (++failed > 2) { document.body.dataset.state = "getrennt"; $("title").textContent = "Programm beendet"; $("detail").textContent = "Starte HeimVPN neu und nutze das neue Fenster."; $("toggle").hidden = true; }
+    busy = "";
+    if (++failed > 2) ended();
   }
 }
-$("toggle").onclick = () => call(document.body.dataset.state === "getrennt" ? "connect" : "disconnect");
+const edit = on => { editing = on; if (last) show(last); if (on) $("link").focus(); };
+$("toggle").onclick = () => call(["getrennt", "gesperrt"].includes(document.body.dataset.state) ? "connect" : "disconnect");
+$("unlock").onclick = () => call("unlock");
 $("measure").onclick = () => call("measure");
-$("change").onclick = () => { editing = true; $("setup").hidden = false; $("change").hidden = true; $("link").focus(); };
-document.querySelector("form").onsubmit = async event => {
+$("change").onclick = () => edit(true);
+$("cancel").onclick = () => edit(false);
+$("setup").onsubmit = async event => {
   event.preventDefault();
   const s = await call("profile", new URLSearchParams(new FormData(event.target)));
-  if (s && !s.error) { editing = false; event.target.reset(); show(s); }
+  if (s && !s.error) { event.target.reset(); edit(false); $("toggle").focus(); }
 };
 call(); setInterval(() => busy || call(), 1000);
 </script>

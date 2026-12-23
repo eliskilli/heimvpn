@@ -5,6 +5,11 @@
 // gegen Routen, die ein fremdes WLAN am Tunnel vorbei legt. Nach einem Neustart des Rechners sind sie weg.
 package guard
 
+import "errors"
+
+// ErrRunning heißt: HeimVPN ist auf diesem Rechner schon offen.
+var ErrRunning = errors.New("HeimVPN läuft schon")
+
 const (
 	// Adapter ist der Name des virtuellen Netzwerkadapters.
 	Adapter = "heimvpn"
