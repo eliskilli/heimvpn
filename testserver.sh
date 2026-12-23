@@ -32,10 +32,14 @@ main() {
   fi
 
   DIR=$(mktemp -d); trap 'rm -rf "$DIR"' EXIT
-  echo "Lade $file ..."
-  curl -fsSL -o "$DIR/$file" "$REPO/$file"
-  curl -fsSL -o "$DIR/SHA256SUMS.txt" "$REPO/SHA256SUMS.txt"
-  (cd "$DIR" && sha256sum --quiet --check --ignore-missing SHA256SUMS.txt) || fail "Prüfsumme stimmt nicht"
+  if [ -n "${BINARY:-}" ]; then # für die automatischen Tests: vorhandene Datei statt Download
+    cp "$BINARY" "$DIR/$file"
+  else
+    echo "Lade $file ..."
+    curl -fsSL -o "$DIR/$file" "$REPO/$file"
+    curl -fsSL -o "$DIR/SHA256SUMS.txt" "$REPO/SHA256SUMS.txt"
+    (cd "$DIR" && sha256sum --quiet --check --ignore-missing SHA256SUMS.txt) || fail "Prüfsumme stimmt nicht"
+  fi
   chmod +x "$DIR/$file"
 
   if command -v ufw >/dev/null && ufw status | grep -q 'Status: active'; then ufw allow 443 >/dev/null; fi

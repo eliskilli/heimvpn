@@ -19,8 +19,8 @@ type fakeSession struct{ closed bool }
 func (f *fakeSession) Status() client.Status {
 	return client.Status{State: client.Connected, Active: "https"}
 }
-func (f *fakeSession) Remeasure() {}
-func (f *fakeSession) Close()     { f.closed = true }
+func (f *fakeSession) Remeasure()   {}
+func (f *fakeSession) Close() error { f.closed = true; return nil }
 
 func validLink() string {
 	p := profile.New("laptop")
@@ -32,6 +32,8 @@ func validLink() string {
 func TestFlow(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "profil.txt")
 	a, _ := New(path)
+	locked := true // so, als wäre HeimVPN vorher abgestürzt
+	a.locked, a.unlock, a.blocked = func() bool { return locked }, func() error { locked = false; return nil }, true
 	running := &fakeSession{}
 	a.connect = func(*profile.Profile) (session, error) { return running, nil }
 	srv := httptest.NewServer(a.Handler("geheim"))
@@ -48,6 +50,12 @@ func TestFlow(t *testing.T) {
 		}
 		return status
 	}
+	if s := post("disconnect", nil); s.State != client.Blocked {
+		t.Errorf("alte Sperre wird nicht angezeigt: %q", s.State)
+	}
+	if s := post("unlock", nil); s.State != client.Disconnected || locked {
+		t.Errorf("Sperre nicht aufgehoben: %q", s.State)
+	}
 	if s := post("connect", nil); s.Error == "" {
 		t.Error("ohne Zugang darf Verbinden nicht gehen")
 	}
@@ -59,6 +67,9 @@ func TestFlow(t *testing.T) {
 	}
 	if s := post("connect", nil); s.State != client.Connected {
 		t.Errorf("Zustand %q", s.State)
+	}
+	if s := post("unlock", nil); s.Error == "" {
+		t.Error("während der Verbindung darf niemand die Sperre aufheben")
 	}
 	if s := post("disconnect", nil); s.State != client.Disconnected || !running.closed {
 		t.Errorf("nicht getrennt: %q", s.State)

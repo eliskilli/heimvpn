@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"heimvpn/internal/client"
+	"heimvpn/internal/guard"
 	"heimvpn/internal/profile"
 )
 
@@ -22,26 +23,32 @@ var page []byte
 type session interface {
 	Status() client.Status
 	Remeasure()
-	Close()
+	Close() error
 }
 
 type App struct {
 	path    string // Speicherort des Profils
 	connect func(*profile.Profile) (session, error)
+	unlock  func() error
+	locked  func() bool
 
 	mu      sync.Mutex
+	blocked bool // Notsperre ist ohne Verbindung aktiv
 	profile *profile.Profile
 	session session
 	lastErr string
 }
 
 func New(path string) (*App, error) {
-	a := &App{path: path, connect: func(p *profile.Profile) (session, error) { return client.Connect(p) }}
+	a := &App{
+		path: path, unlock: guard.Unlock, locked: guard.Locked,
+		connect: func(p *profile.Profile) (session, error) { return client.Connect(p) },
+	}
 	p, err := profile.Load(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		a.lastErr = "Der gespeicherte Zugang ist nicht lesbar: " + err.Error()
 	}
-	a.profile = p
+	a.profile, a.blocked = p, a.locked()
 	return a, nil
 }
 
@@ -77,9 +84,8 @@ func (a *App) Handler(token string) http.Handler {
 		if err := p.Save(a.path); err != nil {
 			return err
 		}
-		a.stop()
 		a.profile = p
-		return nil
+		return a.stop()
 	})
 	post("connect", func(*http.Request) error {
 		if a.session != nil {
@@ -90,12 +96,21 @@ func (a *App) Handler(token string) http.Handler {
 		}
 		s, err := a.connect(a.profile)
 		if err != nil {
+			a.blocked = a.locked()
 			return err
 		}
-		a.session = s
+		a.session, a.blocked = s, false
 		return nil
 	})
-	post("disconnect", func(*http.Request) error { a.stop(); return nil })
+	post("disconnect", func(*http.Request) error { return a.stop() })
+	post("unlock", func(*http.Request) error {
+		if a.session != nil {
+			return errors.New("erst trennen, dann freigeben")
+		}
+		err := a.unlock()
+		a.blocked = err != nil
+		return err
+	})
 	post("measure", func(*http.Request) error {
 		if a.session != nil {
 			a.session.Remeasure()
@@ -105,17 +120,19 @@ func (a *App) Handler(token string) http.Handler {
 	return mux
 }
 
-func (a *App) stop() {
-	if a.session != nil {
-		a.session.Close()
-		a.session = nil
+func (a *App) stop() error {
+	if a.session == nil {
+		return nil
 	}
+	err := a.session.Close()
+	a.session, a.blocked = nil, err != nil
+	return err
 }
 
-func (a *App) Close() {
+func (a *App) Close() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.stop()
+	return a.stop()
 }
 
 func (a *App) writeStatus(w http.ResponseWriter) {
@@ -127,6 +144,8 @@ func (a *App) writeStatus(w http.ResponseWriter) {
 	}{Status: client.Status{State: client.Disconnected}}
 	if a.session != nil {
 		reply.Status = a.session.Status()
+	} else if a.blocked {
+		reply.State = client.Blocked
 	}
 	if a.profile != nil {
 		reply.Name, reply.Host = a.profile.Name, a.profile.Host

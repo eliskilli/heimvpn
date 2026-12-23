@@ -42,6 +42,7 @@ const (
 	Measuring    State = "misst"
 	Connected    State = "verbunden"
 	Reconnecting State = "sucht"
+	Blocked      State = "gesperrt" // Notsperre aus einem früheren Absturz ist noch aktiv
 )
 
 type monitor struct {
