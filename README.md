@@ -97,6 +97,9 @@ journalctl -u heimvpn -f
 go build -o /tmp/web ./test/web && sudo test/netns.sh dist/heimvpn-linux-amd64 /tmp/web
 ```
 
+**Neues Release:** auf GitHub unter *Actions → Release → Run workflow* die Version eingeben. GitHub baut und
+veröffentlicht dann alles selbst.
+
 `test/netns.sh` baut ein Netz mit einem drosselnden Anbieter nach und prüft Tarnung, Tempo, Wechsel und Lecks.
 Den Aufbau beschreibt [docs/design.md](docs/design.md).
 
