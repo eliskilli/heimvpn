@@ -1,0 +1,57 @@
+# Prüft HeimVPN bei jeder Änderung. Server und Client laufen dabei nur kurz auf demselben Testrechner.
+name: Test
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FLAGS: -tags=with_gvisor,with_quic,with_utls,badlinkname,tfogo_checklinkname0 -ldflags=-checklinkname=0
+
+jobs:
+  linux:
+    name: Linux im simulierten Drossel-Netz
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: 1.27.5
+      - run: go test $FLAGS ./internal/...
+      - run: go build $FLAGS -o heimvpn . && go build -o web ./test/web
+      - run: sudo apt-get install -y -qq tcpdump iproute2 iptables >/dev/null
+      - run: sudo test/netns.sh ./heimvpn ./web
+
+  windows:
+    name: Echtes Windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: 0
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: 1.27.5
+      - run: go build -tags "with_gvisor,with_quic,with_utls,badlinkname,tfogo_checklinkname0" -ldflags "-checklinkname=0" -o HeimVPN.exe .
+      - run: go build -o web.exe ./test/web
+      - run: test\windows.ps1 HeimVPN.exe web.exe
+        timeout-minutes: 5
+
+  testserver:
+    name: testserver.sh mit echtem systemd
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Einrichten und beide Wege messen
+        run: |
+          sudo ./testserver.sh "$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')" >ausgabe.txt || { grep -v heimvpn:// ausgabe.txt; sudo journalctl -u heimvpn --no-pager | tail -20; exit 1; }
+          grep -v heimvpn:// ausgabe.txt
+          heimvpn test "$(grep '^heimvpn://' ausgabe.txt)" | tee messung.txt
+          [ "$(grep -c Mbit/s messung.txt)" = 2 ] || { sudo journalctl -u heimvpn --no-pager | tail -20; exit 1; }

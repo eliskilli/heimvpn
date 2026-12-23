@@ -66,6 +66,8 @@ measure > "$W/m.txt"; cat "$W/m.txt" | grep Mbit
 [ "$(speed HTTPS)" -ge 50 ] 2>/dev/null && ok "HTTPS nutzt die Leitung" || bad "HTTPS zu langsam"
 [ "$(speed HTTP/3)" -ge 50 ] 2>/dev/null && ok "HTTP/3 nutzt die Leitung" || bad "HTTP/3 zu langsam"
 
+[ $V6 ] && check "IPv6 geht ohne VPN direkt" "$(fetch -6 'http://[fd00:3::2]/ip')" "fd00:1::2"
+
 echo "3. Anbieter drosselt UDP auf 2 Mbit/s: Client muss TCP nehmen"
 shape 100mbit 2mbit
 on $C tcpdump -i eth0 -w "$W/leak.pcap" -U 'not arp and not icmp6' 2>/dev/null & 
