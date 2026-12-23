@@ -13,7 +13,9 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -Namespace Win -Name Api -MemberDefinition '
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, int[] rect);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
-  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);'
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int x, int y, uint data, IntPtr extra);'
 [Win.Api]::SetProcessDPIAware() | Out-Null
 function Open-App { # startet wie ein Doppelklick und wartet auf das Fenster
   $app = Start-Process $Exe -PassThru; $app.Handle | Out-Null; $script:started += $app
@@ -24,6 +26,11 @@ function Open-App { # startet wie ein Doppelklick und wartet auf das Fenster
 function Press($app, $keys) {
   (New-Object -ComObject WScript.Shell).AppActivate($app.Id) | Out-Null; Start-Sleep 1
   [System.Windows.Forms.SendKeys]::SendWait($keys)
+}
+function Click-Main($app) { # klickt auf den großen Knopf unter dem Schild
+  $app.Refresh(); $r = New-Object int[] 4; [Win.Api]::GetWindowRect($app.MainWindowHandle, $r) | Out-Null
+  [Win.Api]::SetCursorPos($r[0] + 230, $r[1] + 497) | Out-Null; Start-Sleep -Milliseconds 300
+  [Win.Api]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); [Win.Api]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
 }
 function Photo($app, $name) { # Bildschirmfoto ins Protokoll, damit man das Fenster prüfen kann
   $app.Refresh(); $r = New-Object int[] 4; [Win.Api]::GetWindowRect($app.MainWindowHandle, $r) | Out-Null
@@ -94,14 +101,16 @@ try {
   Check 'Fenster ist offen' $app.MainWindowTitle 'HeimVPN'
   $second = Start-Process $Exe -PassThru; $second.Handle | Out-Null; $started += $second
   Check 'zweiter Start öffnet kein zweites HeimVPN' ($second.WaitForExit(8000) -and $second.ExitCode -eq 0) 'True'
-  Press $app '{TAB}{ENTER}'
+  Click-Main $app
   Check 'Verbinden per Knopf' (Wait-Adapter) 'Up'; Photo $app 'verbunden'
   Check 'Heimdienst durch den Tunnel' (Fetch 'http://10.255.77.1:8080/') 'heimdienst'
   Stop-Process $app -Force; Start-Sleep 2
   Check 'Absturz: Internet bleibt gesperrt' (Reach 'http://1.1.1.1/') 'gesperrt'
   $app = Open-App; Photo $app 'gesperrt'
-  Press $app '{TAB}{ENTER}'
-  Check 'Verbinden trotz Sperre' (Wait-Adapter) 'Up'
+  Press $app '{TAB}'; Start-Sleep 1; Photo $app 'tastatur'
+  Write-Host "  Vordergrund: $([Win.Api]::GetForegroundWindow()), HeimVPN: $($app.MainWindowHandle)"
+  Press $app '{ENTER}'
+  Check 'Verbinden trotz Sperre, nur mit der Tastatur' (Wait-Adapter) 'Up'
   $app.Refresh(); $app.CloseMainWindow() | Out-Null
   Check 'Fenster schließen beendet HeimVPN' ($app.WaitForExit(15000) -and $app.ExitCode -eq 0) 'True'
   Check 'Adapter ist weg' (Get-NetAdapter -Name heimvpn -ErrorAction SilentlyContinue).Status ''
