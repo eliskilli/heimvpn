@@ -18,7 +18,7 @@ Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`r`n127.0.0.1 www.tarn
 
 $started = @()
 try {
-  $started += Start-Process $Web -PassThru -NoNewWindow -RedirectStandardError "$dir\web.log"
+  $started += Start-Process $Web -PassThru -NoNewWindow -ArgumentList '-http', '127.0.0.1:8081' -RedirectStandardError "$dir\web.log"
   $started += Start-Process $Web -PassThru -NoNewWindow -ArgumentList '-plain', "${lan}:8080", '-text', 'heimdienst'
   $state = "$dir\server.json"
   & $Exe server setup -state $state -no-service -skip-check -host $lan -sni www.tarnung.test -device test -port 8443 -listen 8443 > "$dir\link.txt"

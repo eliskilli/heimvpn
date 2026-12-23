@@ -25,8 +25,11 @@ main() {
     *) fail "Prozessor $(uname -m) wird nicht unterstützt" ;;
   esac
 
-  host=${1:-$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')}
-  if private "$host"; then host=$(curl -4fsS -m 10 https://checkip.amazonaws.com) || fail "öffentliche IP nicht erkannt, bitte als Parameter angeben"; fi
+  host=${1:-}
+  if [ -z "$host" ]; then
+    host=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+    if private "$host"; then host=$(curl -4fsS -m 10 https://checkip.amazonaws.com) || fail "öffentliche IP nicht erkannt, bitte als Parameter angeben"; fi
+  fi
 
   DIR=$(mktemp -d); trap 'rm -rf "$DIR"' EXIT
   echo "Lade $file ..."
