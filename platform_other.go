@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
@@ -18,3 +19,10 @@ func openBrowser(url string) {
 		exec.Command("open", url).Start()
 	}
 }
+
+func report(err error) { fmt.Fprintln(os.Stderr, "\nFehler:", err) }
+
+// Ein eigenes Fenster gibt es bisher nur unter Windows.
+func detachConsole()                       {}
+func focusWindow() bool                    { return false }
+func showWindow(string, func() error) bool { return false }

@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -44,11 +43,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	if err := run(ctx, os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "\nFehler:", err)
-		if runtime.GOOS == "windows" && len(os.Args) == 1 {
-			fmt.Fprintln(os.Stderr, "\nZum Schließen Enter drücken.")
-			bufio.NewReader(os.Stdin).ReadString('\n')
-		}
+		report(err)
 		os.Exit(1)
 	}
 }
@@ -63,9 +58,11 @@ func run(ctx context.Context, args []string) error {
 	case "test":
 		return test(ctx, args[1:])
 	case "unlock":
-		if !elevated() {
-			return errors.New(elevateHint)
+		release, err := begin()
+		if err != nil {
+			return err
 		}
+		defer release()
 		return guard.Unlock()
 	case "server":
 		return serverCommand(ctx, args[1:])
@@ -76,10 +73,24 @@ func run(ctx context.Context, args []string) error {
 	return fmt.Errorf("unbekannter Befehl %q\n\n%s", args[0], help)
 }
 
-func openUI(ctx context.Context) (err error) {
+// begin prüft alles, was vor Änderungen am System gelten muss.
+func begin() (release func(), err error) {
 	if !elevated() {
-		return errors.New(elevateHint)
+		return nil, errors.New(elevateHint)
 	}
+	return guard.Acquire()
+}
+
+func openUI(ctx context.Context) (err error) {
+	detachConsole()
+	release, err := begin()
+	if err != nil {
+		if errors.Is(err, guard.ErrRunning) && focusWindow() {
+			return nil
+		}
+		return err
+	}
+	defer release()
 	path, err := profile.Path()
 	if err != nil {
 		return err
@@ -94,6 +105,9 @@ func openUI(ctx context.Context) (err error) {
 	}
 	defer stop()
 	defer func() { err = errors.Join(err, app.Close()) }()
+	if showWindow(url, app.Close) {
+		return nil
+	}
 	fmt.Printf("HeimVPN läuft. Dieses Fenster offen lassen, Schließen trennt die Verbindung.\n\nOberfläche: %s\n\n", url)
 	openBrowser(url)
 	<-ctx.Done()
@@ -153,9 +167,11 @@ func test(ctx context.Context, args []string) error {
 }
 
 func connect(ctx context.Context, args []string) (err error) {
-	if !elevated() {
-		return errors.New(elevateHint)
+	release, err := begin()
+	if err != nil {
+		return err
 	}
+	defer release()
 	p, err := access(args)
 	if err != nil {
 		return err

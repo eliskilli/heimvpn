@@ -9,6 +9,32 @@ function Check($name, $got, $want) {
   if ("$got" -eq "$want") { Write-Host "  ok      $name" } else { Write-Host "  FEHLER  ${name}: '$got' statt '$want'"; $script:failed = $true }
 }
 function Reach($url) { curl.exe -s -m 6 -o NUL $url; if ($LASTEXITCODE -eq 0) { 'offen' } else { 'gesperrt' } }
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type -Namespace Win -Name Api -MemberDefinition '
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, int[] rect);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);'
+[Win.Api]::SetProcessDPIAware() | Out-Null
+function Open-App { # startet wie ein Doppelklick und wartet auf das Fenster
+  $app = Start-Process $Exe -PassThru; $app.Handle | Out-Null; $script:started += $app
+  foreach ($i in 1..40) { $app.Refresh(); if ($app.MainWindowTitle -eq 'HeimVPN' -or $app.HasExited) { break }; Start-Sleep -Milliseconds 500 }
+  Start-Sleep 4
+  $app
+}
+function Press($app, $keys) {
+  (New-Object -ComObject WScript.Shell).AppActivate($app.Id) | Out-Null; Start-Sleep 1
+  [System.Windows.Forms.SendKeys]::SendWait($keys)
+}
+function Photo($app, $name) { # Bildschirmfoto ins Protokoll, damit man das Fenster prüfen kann
+  $app.Refresh(); $r = New-Object int[] 4; [Win.Api]::GetWindowRect($app.MainWindowHandle, $r) | Out-Null
+  $image = New-Object System.Drawing.Bitmap ($r[2] - $r[0]), ($r[3] - $r[1])
+  [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($r[0], $r[1], 0, 0, $image.Size)
+  $stream = New-Object System.IO.MemoryStream; $image.Save($stream, [System.Drawing.Imaging.ImageFormat]::Png)
+  Write-Host "::group::Foto $name"
+  [Convert]::ToBase64String($stream.ToArray()) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "FOTO $name $_" }
+  Write-Host '::endgroup::'
+}
+function Wait-Adapter { foreach ($i in 1..40) { if ((Get-NetAdapter -Name heimvpn -ErrorAction SilentlyContinue).Status -eq 'Up') { Start-Sleep 14; return 'Up' }; Start-Sleep -Milliseconds 500 } }
 function Fetch($url) { $r = curl.exe -s -m 8 $url; "$r" }
 
 $route = Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
@@ -17,7 +43,7 @@ $lan = (Get-NetIPAddress -InterfaceIndex $route.InterfaceIndex -AddressFamily IP
 route.exe add 192.0.2.1 mask 255.255.255.255 $route.NextHop | Out-Null
 Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`r`n127.0.0.1 www.tarnung.test`r`n198.51.100.7 internet.test"
 
-$started = @()
+$script:started = @()
 try {
   $started += Start-Process $Web -PassThru -NoNewWindow -ArgumentList '-http', '127.0.0.1:8081' -RedirectStandardError "$dir\web.log"
   $started += Start-Process $Web -PassThru -NoNewWindow -ArgumentList '-plain', "${lan}:8080", '-text', 'heimdienst'
@@ -57,8 +83,27 @@ try {
   Check 'Namensauflösung bleibt gesperrt' ([bool](Resolve-DnsName github.com -Type A -DnsOnly -QuickTimeout -ErrorAction SilentlyContinue)) 'False'
   & $Exe unlock
   Check 'Sperre lässt sich aufheben' (Reach 'http://1.1.1.1/') 'offen'
+
+  Write-Host '6. Fenster der App'
+  $app = Open-App; Photo $app 'getrennt'
+  Check 'Fenster ist offen' $app.MainWindowTitle 'HeimVPN'
+  $second = Start-Process $Exe -PassThru; $second.Handle | Out-Null; $started += $second
+  Check 'zweiter Start öffnet kein zweites HeimVPN' ($second.WaitForExit(8000) -and $second.ExitCode -eq 0) 'True'
+  Press $app '{TAB}{ENTER}'
+  Check 'Verbinden per Knopf' (Wait-Adapter) 'Up'; Photo $app 'verbunden'
+  Check 'Heimdienst durch den Tunnel' (Fetch 'http://10.255.77.1:8080/') 'heimdienst'
+  Stop-Process $app -Force; Start-Sleep 2
+  Check 'Absturz: Internet bleibt gesperrt' (Reach 'http://1.1.1.1/') 'gesperrt'
+  $app = Open-App; Photo $app 'gesperrt'
+  Press $app '{TAB}{ENTER}'
+  Check 'Verbinden trotz Sperre' (Wait-Adapter) 'Up'
+  $app.Refresh(); $app.CloseMainWindow() | Out-Null
+  Check 'Fenster schließen beendet HeimVPN' ($app.WaitForExit(15000) -and $app.ExitCode -eq 0) 'True'
+  Check 'Adapter ist weg' (Get-NetAdapter -Name heimvpn -ErrorAction SilentlyContinue).Status ''
+  Check 'Internet geht wieder direkt' (Reach 'http://1.1.1.1/') 'offen'
 } finally {
   & $Exe unlock
+  if ($script:failed) { Get-Content "$env:LOCALAPPDATA\HeimVPN\heimvpn.log" -Tail 25 -ErrorAction SilentlyContinue }
   $started | Where-Object { -not $_.HasExited } | Stop-Process -ErrorAction SilentlyContinue
   if ($script:failed) { Get-ChildItem $dir -Include client.*, server.log, server.out -Recurse | ForEach-Object { Write-Host "--- $($_.Name)"; Get-Content $_ -Tail 25 } }
 }

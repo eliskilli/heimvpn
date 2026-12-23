@@ -1,6 +1,7 @@
 package guard
 
 import (
+	"errors"
 	"net"
 	"os"
 	"unsafe"
@@ -145,6 +146,18 @@ func Lock() error {
 		}
 		return nil
 	})
+}
+
+// Acquire sorgt dafür, dass HeimVPN nur einmal läuft. Nach einem Absturz gibt Windows den Platz frei.
+func Acquire() (release func(), err error) {
+	mutex, err := windows.CreateMutex(nil, false, windows.StringToUTF16Ptr(`Global\HeimVPN`))
+	if errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+		windows.CloseHandle(mutex)
+		return nil, ErrRunning
+	} else if err != nil {
+		return nil, err
+	}
+	return func() { windows.CloseHandle(mutex) }, nil
 }
 
 func Unlock() error { return change(clear) }
