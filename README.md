@@ -1,1 +1,101 @@
-# heimvpn
+# HeimVPN
+
+Leitet den Internetverkehr deines Geräts über deinen eigenen Server zuhause. Von außen sieht das aus wie
+normales Surfen, damit Netze, die VPNs erkennen und drosseln, nicht eingreifen.
+
+| Weg | Sieht aus wie | Technik |
+|---|---|---|
+| HTTPS-Tarnung, TCP 443 | Chrome besucht eine bekannte Webseite. Paketlängen werden aufgefüllt. | VLESS + REALITY |
+| HTTP/3-Tarnung, UDP 443 | Chrome streamt über HTTP/3 | Hysteria2 |
+
+Beim Verbinden misst HeimVPN beide Wege und nimmt den mit mehr **Tempo**. Fällt er aus oder wird er gedrosselt,
+wechselt es von selbst.
+
+## 1. Server zuhause einrichten
+
+Du brauchst einen Linux-Server mit systemd (PC: `heimvpn-linux-amd64`, Raspberry Pi mit 64 Bit: `heimvpn-linux-arm64`)
+und eine Adresse, unter der dein Heimnetz erreichbar ist. Bei wechselnder IP ist das ein DynDNS-Name, bei einer
+FritzBox zum Beispiel über MyFRITZ!.
+
+```bash
+chmod +x heimvpn-linux-amd64
+```
+```bash
+sudo ./heimvpn-linux-amd64 server setup
+```
+
+Das Programm fragt drei Dinge ab, richtet den Dienst ein und zeigt zwei **Portfreigaben** (TCP und UDP 443), die du
+im Router anlegst. Am Ende steht dein Zugangslink `heimvpn://…`. Behandle ihn wie ein Passwort.
+
+Ist Port 443 schon belegt, hilft `--listen 8443`. Im Router leitest du dann 443 auf 8443 weiter.
+
+**DS-Lite oder CGNAT** (keine eigene IPv4, häufig bei Kabel und Glasfaser): Portfreigaben für IPv4 gehen dann nicht.
+Nimm einen DynDNS-Namen mit IPv6-Adresse, falls das fremde Netz IPv6 kann, oder frag deinen Anbieter nach einer IPv4.
+
+## 2. Gerät verbinden
+
+**Windows:** ProtonVPN beenden, `HeimVPN.exe` starten und die Administrator-Abfrage bestätigen. Im Browser öffnet sich
+die Oberfläche: Link einfügen, speichern, **Verbinden**. Das schwarze Fenster offen lassen.
+Windows warnt beim ersten Start vor einem unbekannten Herausgeber, weil die Datei nicht signiert ist.
+
+**Linux:**
+```bash
+sudo ./heimvpn-linux-amd64 connect 'heimvpn://…'
+```
+
+**Handy:** `server setup` und `server link` geben auch `vless://`- und `hysteria2://`-Links für Apps wie sing-box oder
+Hiddify aus.
+
+**Nur messen**, ohne etwas umzustellen:
+```bash
+./heimvpn-linux-amd64 test 'heimvpn://…'
+```
+
+Im VPN ist dein Server immer unter `10.255.77.1` erreichbar, auch wenn beide Netze dieselben Adressen benutzen.
+Andere Geräte zuhause erreichst du unter ihrer normalen Adresse. Dienste, die auf dem Server nur auf `localhost`
+lauschen, bleiben gesperrt.
+
+## Weitere Geräte
+
+```bash
+sudo heimvpn server add handy
+```
+```bash
+sudo heimvpn server remove handy
+```
+
+## Wenn es nicht geht
+
+| Anzeige | Bedeutung |
+|---|---|
+| Beide Wege „keine Antwort“ | Portfreigabe fehlt, falsche Adresse oder DS-Lite |
+| Nur HTTP/3 geht nicht | Netz sperrt UDP oder die UDP-Freigabe fehlt. HTTPS reicht. |
+| Beide Wege gleich langsam | Meist der Upload zuhause, die Obergrenze für alles. Sonst drosselt das Netz auch normales HTTPS. |
+
+Protokoll des Servers:
+```bash
+journalctl -u heimvpn -f
+```
+
+## Grenzen
+
+- Webseiten sehen deine Heim-IP. Anonym wie mit ProtonVPN bist du nicht.
+- Eine Tarnung ist keine Garantie: Viel Verkehr zu einem einzigen Privatanschluss kann auffallen.
+- Der Schutz vor ungetarntem Verkehr gilt, solange das Programm läuft. Nach dem Beenden geht alles wieder direkt.
+- IPv6 wird im Tunnel abgelehnt, Programme weichen auf IPv4 aus.
+- Die Tarn-Webseite sollte im fremden Netz erlaubt sein und nicht selbst gedrosselt werden. Sie wird bei der
+  Einrichtung festgelegt (`--sni`).
+
+## Selbst bauen und prüfen
+
+```bash
+./build.sh
+```
+```bash
+go build -o /tmp/web ./test/web && sudo test/netns.sh dist/heimvpn-linux-amd64 /tmp/web
+```
+
+`test/netns.sh` baut ein Netz mit einem drosselnden Anbieter nach und prüft Tarnung, Tempo, Wechsel und Lecks.
+Den Aufbau beschreibt [docs/design.md](docs/design.md).
+
+HeimVPN nutzt [sing-box](https://github.com/SagerNet/sing-box) (GPLv3). Gibst du das Programm weiter, gilt dafür die GPLv3.
