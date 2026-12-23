@@ -1,0 +1,288 @@
+// HeimVPN leitet den Internetverkehr getarnt über den eigenen Server zuhause.
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"runtime"
+	"strings"
+	"syscall"
+	"time"
+
+	"heimvpn/internal/client"
+	"heimvpn/internal/engine"
+	"heimvpn/internal/profile"
+	"heimvpn/internal/server"
+	"heimvpn/internal/ui"
+)
+
+const help = `HeimVPN
+
+Auf dem Gerät unterwegs:
+  heimvpn                       Oberfläche öffnen
+  heimvpn connect [LINK]        verbinden ohne Oberfläche
+  heimvpn test [LINK]           nur messen, ändert nichts am System
+
+Auf dem Server zuhause:
+  sudo heimvpn server setup     einrichten (fragt nach allem Nötigen)
+  sudo heimvpn server add NAME      Gerät hinzufügen
+  sudo heimvpn server link NAME     Link erneut anzeigen
+  sudo heimvpn server remove NAME   Gerät sperren
+  sudo heimvpn server list          Geräte anzeigen
+`
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "\nFehler:", err)
+		if runtime.GOOS == "windows" && len(os.Args) == 1 {
+			fmt.Fprintln(os.Stderr, "\nZum Schließen Enter drücken.")
+			bufio.NewReader(os.Stdin).ReadString('\n')
+		}
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, args []string) error {
+	if len(args) == 0 {
+		return openUI(ctx)
+	}
+	switch args[0] {
+	case "connect":
+		return connect(ctx, args[1:])
+	case "test":
+		return test(ctx, args[1:])
+	case "server":
+		return serverCommand(ctx, args[1:])
+	case "help", "-h", "--help":
+		fmt.Print(help)
+		return nil
+	}
+	return fmt.Errorf("unbekannter Befehl %q\n\n%s", args[0], help)
+}
+
+func openUI(ctx context.Context) error {
+	if !elevated() {
+		return errors.New(elevateHint)
+	}
+	path, err := profile.Path()
+	if err != nil {
+		return err
+	}
+	app, err := ui.New(path)
+	if err != nil {
+		return err
+	}
+	url, stop, err := app.Serve()
+	if err != nil {
+		return err
+	}
+	defer stop()
+	defer app.Close()
+	fmt.Printf("HeimVPN läuft. Dieses Fenster offen lassen, Schließen trennt die Verbindung.\n\nOberfläche: %s\n\n", url)
+	openBrowser(url)
+	<-ctx.Done()
+	return nil
+}
+
+// access nimmt den Link vom Aufruf (und merkt ihn sich) oder das gespeicherte Profil.
+func access(args []string) (*profile.Profile, error) {
+	path, err := profile.Path()
+	if err != nil {
+		return nil, err
+	}
+	if len(args) == 0 {
+		p, err := profile.Load(path)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, errors.New("es ist noch kein Zugang gespeichert, bitte den heimvpn://-Link angeben")
+		}
+		return p, err
+	}
+	p, err := profile.Parse(strings.Join(args, ""))
+	if err != nil {
+		return nil, err
+	}
+	return p, p.Save(path)
+}
+
+func label(path string) string {
+	if path == engine.PathHTTP3 {
+		return "HTTP/3-Tarnung (UDP)"
+	}
+	return "HTTPS-Tarnung (TCP)"
+}
+
+func test(ctx context.Context, args []string) error {
+	p, err := access(args)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Messe die Wege zu %s ...\n\n", p.Host)
+	results, err := client.Test(ctx, p)
+	if err != nil {
+		return err
+	}
+	working := false
+	for _, r := range results {
+		if r.OK {
+			working = true
+			fmt.Printf("  %-22s %6.1f Mbit/s, Ping %d ms\n", label(r.Path), r.Mbit, r.Ping)
+		} else {
+			fmt.Printf("  %-22s geht nicht: %s\n", label(r.Path), r.Error)
+		}
+	}
+	if !working {
+		return errors.New("kein Weg zum Server funktioniert")
+	}
+	return nil
+}
+
+func connect(ctx context.Context, args []string) error {
+	if !elevated() {
+		return errors.New(elevateHint)
+	}
+	p, err := access(args)
+	if err != nil {
+		return err
+	}
+	session, err := client.Connect(p)
+	if err != nil {
+		return err
+	}
+	defer session.Close()
+	fmt.Println("Verbinde. Mit Strg+C trennen.")
+	shown := ""
+	for {
+		s := session.Status()
+		line := string(s.State)
+		if s.Active != "" {
+			line += " über " + label(s.Active)
+		}
+		if line != shown {
+			fmt.Println(time.Now().Format("15:04:05"), line)
+			shown = line
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+}
+
+func serverCommand(ctx context.Context, args []string) error {
+	if len(args) == 0 {
+		return errors.New("Befehl fehlt\n\n" + help)
+	}
+	flags := flag.NewFlagSet("server "+args[0], flag.ContinueOnError)
+	statePath := flags.String("state", server.DefaultStatePath, "Server-Datei")
+	if args[0] == "setup" {
+		return setup(ctx, flags, statePath, args[1:])
+	}
+	if err := flags.Parse(args[1:]); err != nil {
+		return err
+	}
+	state, err := server.LoadState(*statePath)
+	if errors.Is(err, os.ErrNotExist) {
+		return errors.New("der Server ist noch nicht eingerichtet: sudo heimvpn server setup")
+	} else if err != nil {
+		return err
+	}
+	name := flags.Arg(0)
+	switch args[0] {
+	case "run":
+		return state.Run(ctx)
+	case "list":
+		for _, c := range state.Clients {
+			fmt.Println(c.Name)
+		}
+		return nil
+	case "link":
+		return server.PrintAccess(os.Stdout, state, name)
+	case "add":
+		if err := state.AddClient(name); err != nil {
+			return err
+		}
+	case "remove":
+		if err := state.RemoveClient(name); err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("unbekannter Befehl %q\n\n%s", args[0], help)
+	}
+	if err := state.Save(*statePath); err != nil {
+		return err
+	}
+	if err := server.Restart(); err != nil {
+		return err
+	}
+	if args[0] == "add" {
+		return server.PrintAccess(os.Stdout, state, name)
+	}
+	fmt.Printf("%q ist gesperrt.\n", name)
+	return nil
+}
+
+func setup(ctx context.Context, flags *flag.FlagSet, statePath *string, args []string) error {
+	host := flags.String("host", "", "Adresse des Servers im Internet (DynDNS-Name oder feste IP)")
+	sni := flags.String("sni", "", "Webseite, als die sich der Server tarnt")
+	device := flags.String("device", "", "Name des ersten Geräts")
+	public := flags.Uint("port", 443, "Port am Router")
+	listen := flags.Uint("listen", 443, "Port auf diesem Rechner")
+	skip := flags.Bool("skip-check", false, "Tarn-Webseite nicht prüfen")
+	noService := flags.Bool("no-service", false, "nur die Server-Datei anlegen, ohne systemd")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if *public > 65535 || *listen > 65535 {
+		return errors.New("Ports gehen nur bis 65535")
+	}
+	in := bufio.NewReader(os.Stdin)
+	for _, q := range []struct {
+		value              *string
+		question, fallback string
+	}{
+		{host, "Unter welcher Adresse ist dein Heimnetz im Internet erreichbar? (DynDNS-Name oder feste IP)", ""},
+		{sni, "Als welche Webseite soll sich der Server tarnen?", "www.microsoft.com"},
+		{device, "Name des ersten Geräts?", "laptop"},
+	} {
+		if *q.value != "" {
+			continue
+		}
+		answer, err := ask(in, q.question, q.fallback)
+		if err != nil {
+			return err
+		}
+		*q.value = answer
+	}
+	return server.Setup(ctx, server.SetupOptions{
+		StatePath: *statePath, Host: *host, SNI: *sni, Device: *device,
+		PublicPort: uint16(*public), ListenPort: uint16(*listen), SkipCheck: *skip, NoService: *noService,
+	}, os.Stdout)
+}
+
+func ask(in *bufio.Reader, question, fallback string) (string, error) {
+	fmt.Println(question)
+	if fallback != "" {
+		fmt.Printf("  Enter für %s", fallback)
+	}
+	fmt.Print("\n> ")
+	line, err := in.ReadString('\n')
+	if line = strings.TrimSpace(line); line != "" {
+		return line, nil
+	}
+	if err != nil && err != io.EOF {
+		return "", err
+	}
+	if fallback == "" {
+		return "", errors.New("ohne diese Angabe geht es nicht")
+	}
+	return fallback, nil
+}
