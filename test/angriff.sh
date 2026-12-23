@@ -36,7 +36,7 @@ on $I iptables -F FORWARD
 
 both() { echo "$(grep -c Mbit "$W/m.txt") gehen, $(grep -c 'geht nicht' "$W/m.txt") nicht"; }
 echo "2. Gefälschter Server: gleiche Adresse, gleiche Zugangsdaten, andere Schlüssel"
-"$BIN" server setup -state "$W/neu.json" -no-service -skip-check -host zuhause.test -sni www.tarnung.test -device laptop -listen 8443 >/dev/null
+on $S "$BIN" server setup -state "$W/neu.json" -no-service -skip-check -host zuhause.test -sni www.tarnung.test -device laptop -listen 8443 >/dev/null
 python3 - "$W" <<'PY'
 import json,sys
 echt,falsch=(json.load(open(f'{sys.argv[1]}/{n}.json')) for n in ('server','neu'))

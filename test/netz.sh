@@ -48,7 +48,7 @@ on $S "$WEB" -plain 10.2.0.2:8080 -text heimdienst &
 on $S "$WEB" -plain 127.0.0.1:9090 -text privat &
 
 # Fremde Zertifikate kennt die Prüfung nicht, deshalb --skip-check.
-"$BIN" server setup -state "$W/server.json" -no-service -skip-check -host zuhause.test -sni www.tarnung.test -device laptop > "$W/link.txt" || exit 1
+on $S "$BIN" server setup -state "$W/server.json" -no-service -skip-check -host zuhause.test -sni www.tarnung.test -device laptop > "$W/link.txt" || exit 1
 LINK=$(grep '^heimvpn://' "$W/link.txt")
 on $S env SSL_CERT_FILE="$W/tarnung.pem" "$BIN" server run -state "$W/server.json" >"$W/server.log" 2>&1 &
 sleep 1.5
