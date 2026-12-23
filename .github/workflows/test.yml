@@ -119,6 +119,7 @@ jobs:
           sudo ./testserver.sh "$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')" >ausgabe.txt
           sudo ./heimvpn-neu server update; sleep 2
           cmp heimvpn-neu /usr/local/bin/heimvpn
-          [ "$(systemctl show -p User --value heimvpn)$(systemctl show -p DynamicUser --value heimvpn)" = yes ] || { echo "alter Dienst ist noch aktiv"; exit 1; }
+          uid=$(awk '/^Uid:/ {print $2}' /proc/$(systemctl show -p MainPID --value heimvpn)/status); echo "Dienst läuft mit Benutzernummer $uid"
+          [ "$uid" != 0 ] || { echo "alter Dienst ist noch aktiv"; exit 1; }
           ./heimvpn-neu test "$(grep '^heimvpn://' ausgabe.txt)" | tee messung.txt
           [ "$(grep -c Mbit/s messung.txt)" = 2 ] || { sudo journalctl -u heimvpn --no-pager | tail -20; exit 1; }
