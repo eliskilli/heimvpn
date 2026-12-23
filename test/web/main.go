@@ -1,4 +1,4 @@
-// Testserver: spielt „das Internet“ (Port 80) und die Tarn-Webseite (Port 443), oder mit -plain einen Heimdienst.
+// Testserver: spielt „das Internet“ (Port 80, änderbar mit -http) und die Tarn-Webseite (Port 443), oder mit -plain einen Heimdienst.
 package main
 
 import (
@@ -19,6 +19,7 @@ import (
 func main() {
 	plain := flag.String("plain", "", "nur diesen Dienst anbieten")
 	text := flag.String("text", "", "Antwort des Dienstes")
+	address := flag.String("http", ":80", "Adresse für „das Internet“")
 	flag.Parse()
 	if *plain != "" {
 		panic(http.ListenAndServe(*plain, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, *text) })))
@@ -43,5 +44,5 @@ func main() {
 			w.Write(block)
 		}
 	})
-	panic(http.ListenAndServe(":80", nil))
+	panic(http.ListenAndServe(*address, nil))
 }
