@@ -57,6 +57,18 @@ Im VPN ist dein Server immer unter `10.255.77.1` erreichbar, auch wenn beide Net
 Andere Geräte zuhause erreichst du unter ihrer normalen Adresse. Dienste, die auf dem Server nur auf `localhost`
 lauschen, bleiben gesperrt.
 
+## Testserver auf einem Mietserver
+
+Zum Ausprobieren ohne Router und Portfreigabe: bei einem beliebigen Anbieter den kleinsten Server mit Ubuntu oder Debian
+und öffentlicher IPv4 mieten, per SSH anmelden und ausführen:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/eliskilli/heimvpn/main/testserver.sh | sudo bash
+```
+
+Am Ende steht der Zugangslink. Webseiten sehen dabei die IP des Mietservers. Nach dem Test den Server beim Anbieter
+löschen, sonst kostet er weiter.
+
 ## Weitere Geräte
 
 ```bash
