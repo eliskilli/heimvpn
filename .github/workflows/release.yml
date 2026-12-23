@@ -1,0 +1,48 @@
+# Baut alle Programme und veröffentlicht sie als Release.
+# Start nur von Hand: Actions -> Release -> Run workflow.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version, z. B. v0.1.0
+        required: true
+        default: v0.1.0
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Version prüfen
+        run: |
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Die Version muss wie v0.1.0 aussehen."; exit 1; }
+          if gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::$VERSION gibt es schon. Bitte eine höhere Version eingeben."; exit 1
+          fi
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: 1.27.5
+      - name: Bauen
+        run: ./build.sh
+      - name: Testen
+        run: go test -tags with_gvisor,with_quic,with_utls,badlinkname,tfogo_checklinkname0 -ldflags=-checklinkname=0 ./internal/...
+      - name: Veröffentlichen
+        run: |
+          cat > notes.md <<'TEXT'
+          Anleitung: siehe [README](https://github.com/eliskilli/heimvpn#readme).
+
+          - **HeimVPN.exe**: Windows 64 Bit
+          - **heimvpn-linux-amd64**: Linux-PC, als Server oder Client
+          - **heimvpn-linux-arm64**: Raspberry Pi mit 64 Bit
+
+          Die Dateien sind nicht signiert, Windows warnt deshalb beim ersten Start. Prüfsummen stehen in `SHA256SUMS.txt`, Lizenzen in `LICENSE` und `LIZENZEN.txt`.
+          TEXT
+          gh release create "$VERSION" dist/* --target "$GITHUB_SHA" --title "HeimVPN ${VERSION#v}" --notes-file notes.md
