@@ -60,7 +60,9 @@ try {
   $started += Start-Process $Web -PassThru -NoNewWindow -ArgumentList '-http', '127.0.0.1:8081' -RedirectStandardError "$dir\web.log"
   $started += Start-Process $Web -PassThru -NoNewWindow -ArgumentList '-plain', "${lan}:8080", '-text', 'heimdienst'
   $state = "$dir\server.json"
-  & $server server setup -state $state -no-service -skip-check -host $lan -sni www.tarnung.test -device test -port 8443 -listen 8443 > "$dir\link.txt"
+  # Ein echter Name wie bei DynDNS. sslip.io beantwortet ihn mit der Adresse, die darin steht.
+  $name = "$($lan -replace '\.', '-').sslip.io"
+  & $server server setup -state $state -no-service -skip-check -host $name -sni www.tarnung.test -device test -port 8443 -listen 8443 > "$dir\link.txt"
   $link = (Select-String -Path "$dir\link.txt" -Pattern '^heimvpn://\S+').Matches[0].Value
   $started += Start-Process $server -PassThru -NoNewWindow -ArgumentList 'server', 'run', '-state', $state -RedirectStandardError "$dir\server.log" -RedirectStandardOutput "$dir\server.out"
   Start-Sleep 2
@@ -68,6 +70,9 @@ try {
   Write-Host '1. Vorher'
   Check 'Internet geht direkt' (Reach 'http://1.1.1.1/') 'offen'
   Check 'Tunneladresse ist ohne VPN nicht erreichbar' (Fetch 'http://10.255.77.1:8080/') ''
+
+  Check 'Gegenprobe: Name des Servers ist bekannt' (Resolve-DnsName $name -Type A -DnsOnly -ErrorAction SilentlyContinue | Select-Object -First 1).IPAddress $lan
+  Clear-DnsClientCache
 
   Write-Host '2. Verbinden'
   $client = Start-Process $Exe -PassThru -NoNewWindow -ArgumentList 'connect', $link -RedirectStandardOutput "$dir\client.out" -RedirectStandardError "$dir\client.log"

@@ -4,12 +4,12 @@
 
 | Angriff | Schutz |
 |---|---|
-| Das fremde Netz liest mit | Beide Wege nutzen TLS 1.3. Sichtbar sind nur die IP-Adresse deines Servers, der Name der Tarn-Webseite und wie viel Verkehr fließt. |
+| Das fremde Netz liest mit | Beide Wege nutzen TLS 1.3. Sichtbar sind nur die IP-Adresse deines Servers, der Name der Tarn-Webseite und wie viel Verkehr fließt. Benutzt du einen DynDNS-Namen, sieht das Netz auch ihn, weil HeimVPN ihn dort nachschlagen muss. |
 | Jemand gibt sich als dein Server aus | Dein Zugangslink enthält den Schlüssel deines Servers. Passt er nicht, verbindet HeimVPN nicht. |
 | Fremde klopfen bei deinem Server an | Sie bekommen über TCP und UDP die echte Tarn-Webseite zu sehen. |
 | Das VPN fällt aus oder HeimVPN stürzt ab | Die Notsperre liegt in der Firewall des Betriebssystems und hält das Internet zu. |
 | Das WLAN legt eine Route am Tunnel vorbei (TunnelVision, CVE-2024-3661) | Die Notsperre lässt nur den Tunnel durch, egal was die Routen sagen. |
-| Namensauflösung verrät besuchte Seiten | Alle Anfragen laufen durch den Tunnel zu deinem Server. |
+| Namensauflösung verrät besuchte Seiten | Alle Anfragen laufen durch den Tunnel zu deinem Server. Einzige Ausnahme ist der Name deines Servers selbst. |
 | Jemand greift den Serverdienst an | Er läuft ohne Root-Rechte in einer systemd-Sandbox und darf nur Port 443 öffnen. |
 | Eine Webseite greift auf die Oberfläche zu | Die Oberfläche hört nur auf 127.0.0.1, unter einer zufälligen Adresse, und lehnt fremde Herkunft ab. |
 

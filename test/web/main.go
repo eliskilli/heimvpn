@@ -18,12 +18,44 @@ import (
 	"time"
 )
 
+// serveDNS beantwortet jede Frage mit derselben Adresse, wie der DNS-Server eines fremden WLANs.
+func serveDNS(answer net.IP) {
+	socket, err := net.ListenPacket("udp", ":53")
+	if err != nil {
+		panic(err)
+	}
+	query := make([]byte, 1500)
+	for {
+		n, from, err := socket.ReadFrom(query)
+		if err != nil || n < 17 {
+			continue
+		}
+		end := 12
+		for end < n && query[end] != 0 {
+			end += int(query[end]) + 1
+		}
+		if end += 5; end > n {
+			continue
+		}
+		reply := append([]byte{query[0], query[1], 0x81, 0x80, 0, 1, 0, 0, 0, 0, 0, 0}, query[12:end]...)
+		if query[end-3] == 1 { // Frage nach IPv4
+			reply[7] = 1
+			reply = append(append(reply, 0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 5, 0, 4), answer.To4()...)
+		}
+		socket.WriteTo(reply, from)
+	}
+}
+
 func main() {
+	dns := flag.String("dns", "", "nur DNS: jede Frage mit dieser Adresse beantworten")
 	plain := flag.String("plain", "", "nur diesen Dienst anbieten")
 	text := flag.String("text", "", "Antwort des Dienstes")
 	address := flag.String("http", ":80", "Adresse für „das Internet“")
 	certFile := flag.String("cert", "", "Zertifikat der Tarn-Webseite hier ablegen")
 	flag.Parse()
+	if *dns != "" {
+		serveDNS(net.ParseIP(*dns))
+	}
 	if *plain != "" {
 		panic(http.ListenAndServe(*plain, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, *text) })))
 	}

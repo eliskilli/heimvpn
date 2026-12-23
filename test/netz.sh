@@ -31,8 +31,8 @@ link() { # Netz, Nummer
 link $C 1; link $S 2; link $N 3
 on $I sysctl -qw net.ipv4.ip_forward=1; [ $V6 ] && on $I sysctl -qw net.ipv6.conf.all.forwarding=1
 printf '127.0.0.1 localhost\n10.3.0.2 www.tarnung.test internet.test\n' > /etc/netns/$S/hosts
-printf '127.0.0.1 localhost\n10.2.0.2 zuhause.test\n' > /etc/netns/$C/hosts
-echo 'nameserver 10.3.0.2' > /etc/netns/$C/resolv.conf
+echo '127.0.0.1 localhost' > /etc/netns/$C/hosts
+echo 'nameserver 10.1.0.1' > /etc/netns/$C/resolv.conf # der Anbieter kennt den DynDNS-Namen des Servers
 
 shape() { # TCP-Rate, UDP-Rate zum Gerät
   on $I tc qdisc del dev v1 root 2>/dev/null
@@ -44,6 +44,7 @@ shape() { # TCP-Rate, UDP-Rate zum Gerät
 shape 100mbit 100mbit
 
 on $N "$WEB" -cert "$W/tarnung.pem" 2>"$W/web.log" &
+on $I "$WEB" -dns 10.2.0.2 &
 on $S "$WEB" -plain 10.2.0.2:8080 -text heimdienst &
 on $S "$WEB" -plain 127.0.0.1:9090 -text privat &
 
