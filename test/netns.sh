@@ -43,7 +43,9 @@ echo "6. Alles gesperrt: nichts darf ungeschützt raus"
 on $I iptables -A FORWARD -p udp -d 10.2.0.2 -j DROP
 check "kein Zugriff am Tunnel vorbei" "$(fetch http://10.3.0.2/ip)" ""
 on $C pkill -INT tcpdump; sleep 0.5
-LEAKS=$(tcpdump -nr "$W/leak.pcap" 'src host 10.1.0.2 and not (dst host 10.2.0.2 and (port 443 or icmp))' 2>/dev/null; tcpdump -nr "$W/leak.pcap" 'ip6 and src host fd00:1::2' 2>/dev/null)
+LEAKS=$(tcpdump -nr "$W/leak.pcap" 'src host 10.1.0.2 and not (dst host 10.2.0.2 and (port 443 or icmp)) and not (dst host 10.1.0.1 and udp port 53)' 2>/dev/null; tcpdump -nr "$W/leak.pcap" 'ip6 and src host fd00:1::2' 2>/dev/null)
+NAMES=$(tcpdump -nr "$W/leak.pcap" 'dst port 53' 2>/dev/null | grep -o '? [^ ]*' | sort -u | tr -d '? \n')
+check "offen nachgeschlagen wird nur der eigene Server" "$NAMES" "zuhause.test."
 check "Mitschnitt: nur Pakete an Zuhause:443" "$LEAKS" ""
 [ "$(tcpdump -nr "$W/leak.pcap" 2>/dev/null | wc -l)" -gt 1000 ] && ok "Mitschnitt enthält Daten" || bad "Mitschnitt leer"
 grep -qa www.tarnung.test "$W/leak.pcap" && ok "sichtbarer Name ist die Tarn-Webseite" || bad "Tarnname fehlt"

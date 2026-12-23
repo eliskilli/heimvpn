@@ -43,6 +43,8 @@ jobs:
           - **heimvpn-linux-amd64**: Linux-PC, als Server oder Client
           - **heimvpn-linux-arm64**: Raspberry Pi mit 64 Bit
 
+          Server aktualisieren, Geräte und Links bleiben gültig: `sudo ./heimvpn-linux-amd64 server update`
+
           Die Dateien sind nicht signiert, Windows warnt deshalb beim ersten Start. Prüfsummen stehen in `SHA256SUMS.txt`, Lizenzen in `LICENSE` und `LIZENZEN.txt`.
           TEXT
           gh release create "$VERSION" dist/* --target "$GITHUB_SHA" --title "HeimVPN ${VERSION#v}" --notes-file notes.md
