@@ -141,11 +141,9 @@ func showWindow(url string, disconnect func() error) bool {
 	view.SetSize(int(scale(360)), int(scale(520)), webview2.HintMin)
 	setIcon(window)
 	colorTitleBar(window)
-	disconnectOnShutdown(window, disconnect)
+	handleMessages(window, disconnect)
+	view.Bind("pageReady", func() { focusPage(window) })
 	view.Navigate(url)
-	// Beim Öffnen gab es die Seite noch nicht. Noch einmal melden, damit sie Tastatureingaben bekommt.
-	const activate = 6
-	user32.NewProc("SendMessageW").Call(window, activate, 1, 0)
 	view.Run()
 	return true
 }
@@ -154,11 +152,13 @@ func setIcon(window uintptr) {
 	const (
 		imageIcon  = 1
 		setIconMsg = 0x80
+		resource   = 1 // so nummeriert go-winres das Symbol, siehe build.sh
 	)
 	var self windows.Handle
 	windows.GetModuleHandleEx(0, nil, &self)
-	for kind, size := range []uintptr{16, 32} { // klein für die Titelleiste, groß für die Taskleiste
-		icon, _, _ := user32.NewProc("LoadImageW").Call(uintptr(self), uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("APP"))), imageIcon, size, size, 0)
+	for kind, metric := range []uintptr{49, 11} { // SM_CXSMICON für die Titelleiste, SM_CXICON für die Taskleiste
+		size, _, _ := user32.NewProc("GetSystemMetrics").Call(metric)
+		icon, _, _ := user32.NewProc("LoadImageW").Call(uintptr(self), resource, imageIcon, size, size, 0)
 		if icon != 0 {
 			user32.NewProc("SendMessageW").Call(window, setIconMsg, uintptr(kind), icon)
 		}
@@ -183,11 +183,19 @@ func colorTitleBar(window uintptr) {
 	set.Call(window, captionColor, uintptr(unsafe.Pointer(&color)), 4)
 }
 
-// disconnectOnShutdown trennt sauber, bevor Windows herunterfährt oder den Nutzer abmeldet. Sonst bliebe die Notsperre
-// stehen, denn mit „Schnellstart“ übersteht sie das Ausschalten.
-func disconnectOnShutdown(window uintptr, disconnect func() error) {
+// focusPage gibt der Seite im Fenster die Tastatur. go-webview2 macht das nur, wenn das Fenster aktiviert wird.
+func focusPage(window uintptr) {
+	const activate = 6
+	user32.NewProc("SendMessageW").Call(window, activate, 1, 0)
+}
+
+// handleMessages ergänzt zwei Dinge, die go-webview2 fehlen. Bekommt der Fensterrahmen die Tastatur, reicht er sie an
+// die Seite weiter. Und bevor Windows herunterfährt oder den Nutzer abmeldet, trennt HeimVPN sauber: Sonst bliebe die
+// Notsperre stehen, denn mit „Schnellstart“ übersteht sie das Ausschalten.
+func handleMessages(window uintptr, disconnect func() error) {
 	const (
 		windowProc = ^uintptr(3) // GWLP_WNDPROC, also -4
+		setFocus   = 0x07
 		endSession = 0x16
 	)
 	var previous uintptr
@@ -199,6 +207,9 @@ func disconnectOnShutdown(window uintptr, disconnect func() error) {
 			return 0
 		}
 		result, _, _ := user32.NewProc("CallWindowProcW").Call(previous, window, msg, w, l)
+		if msg == setFocus {
+			focusPage(window)
+		}
 		return result
 	})
 	previous, _, _ = user32.NewProc("GetWindowLongPtrW").Call(window, windowProc)

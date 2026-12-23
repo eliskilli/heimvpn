@@ -12,6 +12,7 @@
     --fehler: light-dark(#a80f18, #ff9d97);
   }
   * { box-sizing: border-box; }
+  html { scrollbar-width: thin; scrollbar-color: var(--leise) transparent; }
   body { margin: 0; padding: 16px; background: var(--grund); color: var(--schrift); font: 15px/1.45 Bahnschrift, "DIN Alternate", Barlow, system-ui, sans-serif; }
   main { max-width: 440px; margin: 0 auto; display: grid; gap: 16px; }
   p, h1, h2, dl, dd { margin: 0; }
@@ -225,7 +226,8 @@ $("setup").onsubmit = async event => {
   const s = await call("profile", new URLSearchParams(new FormData(event.target)));
   if (s && !s.error) { event.target.reset(); edit(false); $("toggle").focus(); }
 };
-call(); setInterval(() => busy || call(), 1000);
+call().then(() => window.pageReady?.()); // das App-Fenster gibt der Seite dann die Tastatur
+setInterval(() => busy || call(), 1000);
 </script>
 </body>
 </html>
