@@ -30,6 +30,11 @@ Eine Programmdatei für Server und Client.
   Port 53 = DNS des Heimnetzes, Port 7 = Messpunkt, alles andere = LAN-Adresse des Servers.
   Loopback-Dienste des Servers sind gesperrt.
 - **Client:** virtueller Netzwerkadapter fängt allen Verkehr ab. Ein Umschalter leitet ihn auf den aktiven Weg.
+- **Notsperre:** `internal/guard` legt Regeln in der Firewall des Betriebssystems ab (Windows-Filterplattform, nftables).
+  Durch dürfen nur HeimVPN selbst, der Tunnel, der eigene Rechner und DHCP. Sie wird vor dem Verbinden gesetzt und erst
+  nach dem Trennen entfernt. Ein Neustart des Rechners löst sie.
+- **Oberfläche:** eine lokale Webseite auf 127.0.0.1 unter einer zufälligen Adresse. Windows zeigt sie mit WebView2 im
+  eigenen Fenster.
 - **Messung:** erst alle Wege anpingen, dann nacheinander je Weg höchstens 3 s / 25 MB laden (4 Verbindungen).
 - **Überwachung:** alle 5 s ein Ping. Nach 2 Fehlern wird neu gewählt, der Wechsel dauert höchstens etwa 15 s. Alle 10 min eine kleine Messung;
   zweimal unter 40 % des Startwerts → neu messen, Wechsel nur bei mindestens 1,3-fachem Tempo.

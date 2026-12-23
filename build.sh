@@ -21,6 +21,7 @@ wait %1 && wait %2 && wait %3
       dir=$(go list -m -f '{{.Dir}}' "${module%@*}")
       files=$(find "$dir" -maxdepth 1 -type f \( -iname 'licen[cs]e*' -o -iname 'copying*' -o -iname 'notice*' \))
       [ -n "$files" ] || { echo "Keine Lizenzdatei: $module" >&2; exit 1; }
+      sdk="$dir/webviewloader/sdk/LICENSE.txt"; [ ! -f "$sdk" ] || files="$files"$'\n'"$sdk" # Ladehilfe von Microsoft
       printf '\n===== %s =====\n\n' "$module"; echo "$files" | while read -r file; do cat "$file"; echo; done
     done
 } > dist/LIZENZEN.txt

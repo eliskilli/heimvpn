@@ -143,6 +143,9 @@ func showWindow(url string, disconnect func() error) bool {
 	colorTitleBar(window)
 	disconnectOnShutdown(window, disconnect)
 	view.Navigate(url)
+	// Beim Öffnen gab es die Seite noch nicht. Noch einmal melden, damit sie Tastatureingaben bekommt.
+	const activate = 6
+	user32.NewProc("SendMessageW").Call(window, activate, 1, 0)
 	view.Run()
 	return true
 }
