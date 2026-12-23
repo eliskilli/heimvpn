@@ -44,7 +44,7 @@ route.exe add 192.0.2.1 mask 255.255.255.255 $route.NextHop | Out-Null
 Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`r`n127.0.0.1 www.tarnung.test`r`n198.51.100.7 internet.test"
 
 # Der Server hat hier keinen eigenen Rechner. Ohne diese Regel liefe sein Verkehr im Kreis wieder in den Tunnel.
-$server = Join-Path $dir 'server.exe'; Copy-Item $Exe $server
+$server = Join-Path (Split-Path $Exe) 'server.exe'; Copy-Item $Exe $server
 Set-NetFirewallProfile -All -Enabled True -DefaultInboundAction Allow -DefaultOutboundAction Allow
 New-NetFirewallRule -DisplayName 'HeimVPN-Test' -Direction Outbound -Program $server -Action Block | Out-Null
 
