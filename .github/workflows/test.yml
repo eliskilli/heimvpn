@@ -93,14 +93,29 @@ jobs:
           systemd-analyze security heimvpn | tail -1
       - name: Gerät hinzufügen und wieder sperren
         run: |
-          link=$(sudo heimvpn server add zweitgeraet | grep '^heimvpn://'); sleep 2
+          link=$(sudo heimvpn server add zweitgeraet | grep '^heimvpn://')
           [ "$(heimvpn test "$link" | grep -c Mbit/s)" = 2 ] || { echo "neues Gerät kommt nicht hinein"; exit 1; }
-          sudo heimvpn server remove zweitgeraet; sleep 2
+          sudo heimvpn server remove zweitgeraet
           ! heimvpn test "$link" || { echo "gesperrtes Gerät kommt noch hinein"; exit 1; }
       - name: Wechsel auf eine neue Version behält die Geräte
         run: |
-          sudo ./heimvpn-neu server update; sleep 2
+          sudo ./heimvpn-neu server update
           [ "$(heimvpn test "$(grep '^heimvpn://' ausgabe.txt)" | grep -c Mbit/s)" = 2 ]
+      - name: Neue Version startet nicht, dann läuft die alte weiter
+        run: |
+          (cat heimvpn-neu; echo kaputt) >heimvpn-kaputt; chmod +x heimvpn-kaputt; sudo cp heimvpn-kaputt /opt/
+          sudo mkdir /etc/systemd/system/heimvpn.service.d
+          printf '[Service]\nExecStartPre=/bin/sh -c "! cmp -s /usr/local/bin/heimvpn /opt/heimvpn-kaputt"\n' | sudo tee /etc/systemd/system/heimvpn.service.d/test.conf
+          ! sudo ./heimvpn-kaputt server update || { echo "Fehlstart wird als Erfolg gemeldet"; exit 1; }
+          cmp heimvpn-neu /usr/local/bin/heimvpn
+          sudo rm -r /etc/systemd/system/heimvpn.service.d; sudo systemctl daemon-reload
+          [ "$(heimvpn test "$(grep '^heimvpn://' ausgabe.txt)" | grep -c Mbit/s)" = 2 ]
+      - name: testserver.sh macht nach einem Abbruch weiter
+        run: |
+          sudo rm /root/heimvpn-zugang.txt; sudo systemctl stop heimvpn
+          (umask 077; sudo BINARY=./heimvpn-neu ./testserver.sh >ausgabe2.txt) || { grep -v heimvpn:// ausgabe2.txt; exit 1; }
+          cmp <(grep '^heimvpn://' ausgabe.txt) <(grep '^heimvpn://' ausgabe2.txt)
+          [ "$(heimvpn test "$(grep '^heimvpn://' ausgabe2.txt)" | grep -c Mbit/s)" = 2 ]
 
   wechsel:
     name: Server vom letzten Release auf diese Version
@@ -117,7 +132,7 @@ jobs:
       - name: Release einrichten, aktualisieren, mit altem Link verbinden
         run: |
           sudo ./testserver.sh "$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')" >ausgabe.txt
-          sudo ./heimvpn-neu server update; sleep 2
+          sudo ./heimvpn-neu server update
           cmp heimvpn-neu /usr/local/bin/heimvpn
           uid=$(awk '/^Uid:/ {print $2}' /proc/$(systemctl show -p MainPID --value heimvpn)/status); echo "Dienst läuft mit Benutzernummer $uid"
           [ "$uid" != 0 ] || { echo "alter Dienst ist noch aktiv"; exit 1; }

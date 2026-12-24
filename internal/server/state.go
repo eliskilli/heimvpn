@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,8 +47,9 @@ type State struct {
 }
 
 func NewState(host, sni string, publicPort, listenPort uint16) (*State, error) {
-	if host == "" || strings.ContainsAny(host, "/ \t[]@") {
-		return nil, fmt.Errorf("ungültige Server-Adresse %q, erwartet wird nur ein Name oder eine IP", host)
+	// Ein Doppelpunkt gehört nur in IPv6-Adressen, sonst ist es ein versehentlich angehängter Port.
+	if host == "" || strings.ContainsAny(host, "/ \t[]@") || strings.Contains(host, ":") && net.ParseIP(host) == nil {
+		return nil, fmt.Errorf("ungültige Server-Adresse %q, erwartet wird nur ein Name oder eine IP, ohne Port", host)
 	}
 	if sni == "" || strings.ContainsAny(sni, "/: \t") {
 		return nil, fmt.Errorf("ungültige Tarn-Webseite %q, erwartet wird nur der Name, z. B. www.example.com", sni)
@@ -189,7 +191,7 @@ func LoadState(path string) (*State, error) {
 	return &s, nil
 }
 
-// Save schreibt erst eine Nachbardatei und tauscht sie dann aus, damit ein Absturz keine halbe Datei hinterlässt.
+// Save hinterlässt auch bei Absturz oder Stromausfall entweder die alte oder die neue Datei.
 func (s *State) Save(path string) error {
 	raw, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
@@ -198,7 +200,17 @@ func (s *State) Save(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	if err := os.WriteFile(path+".neu", append(raw, '\n'), 0o600); err != nil {
+	return replaceFile(path, append(raw, '\n'), 0o600)
+}
+
+// replaceFile schreibt erst eine Nachbardatei und tauscht sie dann aus. Die Rechte gelten unabhängig von der umask.
+func replaceFile(path string, content []byte, mode os.FileMode) error {
+	file, err := os.OpenFile(path+".neu", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = file.Write(content)
+	if err = errors.Join(err, file.Chmod(mode), file.Sync(), file.Close()); err != nil {
 		return err
 	}
 	return os.Rename(path+".neu", path)

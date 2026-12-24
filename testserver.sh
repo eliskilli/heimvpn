@@ -44,8 +44,11 @@ main() {
 
   if command -v ufw >/dev/null && ufw status | grep -q 'Status: active'; then ufw allow 443 >/dev/null; fi
 
-  "$DIR/$file" server setup --host "$host" --sni www.microsoft.com --device test </dev/null >"$DIR/ausgabe.txt"
-  systemctl is-active --quiet heimvpn || fail "der Dienst startet nicht, siehe: journalctl -u heimvpn"
+  if [ -f /etc/heimvpn/server.json ]; then # ein früherer Versuch ist auf halbem Weg gescheitert
+    "$DIR/$file" server update && "$DIR/$file" server link test >"$DIR/ausgabe.txt"
+  else
+    "$DIR/$file" server setup --host "$host" --sni www.microsoft.com --device test </dev/null >"$DIR/ausgabe.txt"
+  fi || fail "der Server ließ sich nicht einrichten. Mehr dazu: journalctl -u heimvpn"
   (umask 077; grep '^heimvpn://' "$DIR/ausgabe.txt" >"$ACCESS")
 
   echo; echo "Fertig. Testserver läuft unter $host (TCP und UDP 443)."

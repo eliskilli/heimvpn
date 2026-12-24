@@ -133,30 +133,62 @@ func Setup(ctx context.Context, o SetupOptions, out io.Writer) error {
 	return PrintAccess(out, state, o.Device)
 }
 
-// install bringt Programm und Dienst auf den Stand dieses Programms und startet ihn.
+// install bringt Programm und Dienst auf den Stand dieses Programms und startet ihn. Läuft er danach nicht, kommt der
+// vorherige Stand zurück.
 func install(statePath string) error {
 	statePath, err := filepath.Abs(statePath)
 	if err != nil {
 		return err
 	}
-	if err := installBinary(); err != nil {
-		return fmt.Errorf("das Programm konnte nicht nach %s kopiert werden: %w", binaryPath, err)
-	}
-	if err := os.WriteFile(unitPath, fmt.Appendf(nil, unit, statePath), 0o644); err != nil {
+	self, err := os.Executable()
+	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(sysctlPath, []byte(sysctl), 0o644); err != nil {
+	program, err := os.ReadFile(self)
+	if err != nil {
 		return err
+	}
+	files := []struct {
+		path    string
+		content []byte
+		mode    os.FileMode
+	}{
+		{binaryPath, program, 0o755}, // der Dienst läuft als eigener Benutzer und muss es starten dürfen
+		{unitPath, fmt.Appendf(nil, unit, strings.ReplaceAll(statePath, "%", "%%")), 0o644},
+		{sysctlPath, []byte(sysctl), 0o644},
+	}
+	before := map[string][]byte{}
+	for _, f := range files {
+		if old, err := os.ReadFile(f.path); err == nil {
+			before[f.path] = old
+		}
+		if err := replaceFile(f.path, f.content, f.mode); err != nil {
+			return fmt.Errorf("%s konnte nicht geschrieben werden: %w", f.path, err)
+		}
 	}
 	if output, err := exec.Command("sysctl", "-q", "-p", sysctlPath).CombinedOutput(); err != nil {
 		log.Printf("Hinweis: Netzwerkpuffer bleiben klein, HTTP/3 kann langsamer sein: %s", output) // z. B. in Containern
 	}
-	for _, args := range [][]string{{"daemon-reload"}, {"enable", unitName}, {"restart", unitName}} {
+	err = startService()
+	if err == nil || before[binaryPath] == nil || before[unitPath] == nil {
+		return err
+	}
+	for _, f := range files[:2] {
+		err = errors.Join(err, replaceFile(f.path, before[f.path], f.mode))
+	}
+	if back := startService(); back != nil {
+		return errors.Join(err, back)
+	}
+	return fmt.Errorf("%w\nDie vorherige Version läuft wieder", err)
+}
+
+func startService() error {
+	for _, args := range [][]string{{"daemon-reload"}, {"enable", unitName}} {
 		if output, err := exec.Command("systemctl", args...).CombinedOutput(); err != nil {
 			return fmt.Errorf("systemctl %s: %s", strings.Join(args, " "), output)
 		}
 	}
-	return nil
+	return Restart()
 }
 
 // Update ersetzt Programm und Dienst. Geräte und Schlüssel bleiben.
@@ -187,25 +219,6 @@ func portFree(port uint16) error {
 	return nil
 }
 
-// installBinary kopiert das laufende Programm. Erst daneben, dann tauschen: Eine laufende Datei lässt sich nicht überschreiben.
-func installBinary() error {
-	self, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	if self, err = filepath.EvalSymlinks(self); err != nil || self == binaryPath {
-		return err
-	}
-	raw, err := os.ReadFile(self)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(binaryPath+".neu", raw, 0o755); err != nil {
-		return err
-	}
-	return os.Rename(binaryPath+".neu", binaryPath)
-}
-
 func PrintAccess(out io.Writer, s *State, device string) error {
 	p, err := s.Profile(device)
 	if err != nil {
@@ -217,13 +230,29 @@ func PrintAccess(out io.Writer, s *State, device string) error {
 	return nil
 }
 
-// Restart übernimmt Änderungen in den laufenden Dienst, falls es ihn gibt.
+// ErrNoService heißt: Hier läuft kein systemd-Dienst, Änderungen gelten erst nach einem Neustart von „server run“.
+var ErrNoService = errors.New("kein Dienst eingerichtet")
+
+// Restart übernimmt Änderungen in den laufenden Dienst und trennt dabei alle Geräte. systemctl meldet nur, dass der
+// Dienst gestartet wurde. Ob er auch läuft, zeigt sich erst kurz danach.
 func Restart() error {
 	if _, err := os.Stat(unitPath); err != nil {
-		return nil
+		return ErrNoService
 	}
 	if output, err := exec.Command("systemctl", "restart", unitName).CombinedOutput(); err != nil {
-		return fmt.Errorf("Dienst konnte nicht neu gestartet werden: %s", output)
+		return fmt.Errorf("der Dienst konnte nicht neu gestartet werden: %s", output)
+	}
+	before := serviceStarts()
+	time.Sleep(2500 * time.Millisecond)
+	if exec.Command("systemctl", "is-active", "--quiet", unitName).Run() != nil || serviceStarts() != before {
+		reason, _ := exec.Command("journalctl", "-u", unitName, "-n", "5", "--no-pager", "-o", "cat").Output()
+		return fmt.Errorf("der Dienst startet nicht. Letzte Meldungen:\n%s", reason)
 	}
 	return nil
+}
+
+// serviceStarts ändert sich, wenn systemd den Dienst nach einem Absturz von selbst neu startet.
+func serviceStarts() string {
+	pid, _ := exec.Command("systemctl", "show", "-p", "MainPID", "--value", unitName).Output()
+	return string(pid)
 }
