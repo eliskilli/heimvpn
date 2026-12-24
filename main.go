@@ -219,6 +219,9 @@ func serverCommand(ctx context.Context, args []string) error {
 	} else if err != nil {
 		return err
 	}
+	if flags.NArg() > 1 {
+		return fmt.Errorf("zu viele Angaben: %s. Namen mit Leerzeichen in Anführungszeichen setzen, Schalter wie -state vor den Namen", strings.Join(flags.Args(), " "))
+	}
 	name := flags.Arg(0)
 	switch args[0] {
 	case "run":
@@ -250,13 +253,20 @@ func serverCommand(ctx context.Context, args []string) error {
 	if err := state.Save(*statePath); err != nil {
 		return err
 	}
-	if err := server.Restart(); err != nil {
-		return err
+	restarted := server.Restart()
+	if restarted != nil && !errors.Is(restarted, server.ErrNoService) {
+		return restarted
 	}
 	if args[0] == "add" {
-		return server.PrintAccess(os.Stdout, state, name)
+		if err := server.PrintAccess(os.Stdout, state, name); err != nil {
+			return err
+		}
 	}
-	fmt.Printf("%q ist gesperrt.\n", name)
+	if restarted != nil {
+		fmt.Println("Gespeichert. Es gilt erst, wenn du „heimvpn server run“ neu startest.")
+	} else if args[0] == "remove" {
+		fmt.Printf("%q ist gesperrt.\n", name)
+	}
 	return nil
 }
 

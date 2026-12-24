@@ -64,10 +64,14 @@ func (s *State) config(lan string, probePort int) engine.M {
 			"rules": []engine.M{
 				{"action": "resolve", "strategy": "prefer_ipv4"},
 				{"ip_cidr": self, "port": 53, "action": "hijack-dns"},
-				{"ip_cidr": self, "port": engine.ProbePort, "action": "route", "outbound": "direct", "override_address": "127.0.0.1", "override_port": probePort},
-				// Dienste, die nur auf localhost lauschen, sollen auch für VPN-Geräte unsichtbar bleiben.
-				{"ip_cidr": []string{"0.0.0.0/8", "127.0.0.0/8", "::/128", "::1/128"}, "action": "reject"},
+				{"ip_cidr": self, "port": engine.ProbePort, "network": "tcp", "action": "route", "outbound": "direct", "override_address": "127.0.0.1", "override_port": probePort},
+				// Dienste, die nur auf localhost lauschen, sollen auch für VPN-Geräte unsichtbar bleiben. ::ffff:0:0/96 sind
+				// IPv4-Adressen in IPv6-Schreibweise. UDP prüft zusätzlich localhostGuard.
+				{"ip_cidr": []string{"0.0.0.0/8", "127.0.0.0/8", "::/128", "::1/128", "::ffff:0:0/96"}, "action": "reject"},
 				{"ip_cidr": self, "action": "route", "outbound": "direct", "override_address": lan},
+				{"ip_cidr": []string{"0.0.0.0/0", "::/0"}, "action": "route", "outbound": "direct"},
+				// Übrig bleiben Adressen, auf die keine Regel passt, z. B. mit angehängtem Netzwerknamen (::1%lo).
+				{"network": []string{"tcp", "udp"}, "action": "reject"},
 			},
 		},
 	}
@@ -120,6 +124,7 @@ func (s *State) Run(ctx context.Context) error {
 		return err
 	}
 	defer instance.Close()
+	instance.Router().AppendTracker(localhostGuard{})
 	if err := instance.Start(); err != nil {
 		return err
 	}

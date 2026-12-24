@@ -5,11 +5,19 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
+	"time"
+
+	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing/common/buf"
+	M "github.com/sagernet/sing/common/metadata"
+	N "github.com/sagernet/sing/common/network"
 
 	"heimvpn/internal/engine"
 )
@@ -138,6 +146,125 @@ func TestCheckDisguise(t *testing.T) {
 		address, config := start(c.h2, c.max)
 		if err := CheckDisguise(context.Background(), address, "example.com", config); (err == nil) != c.ok {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestHostWithoutPort(t *testing.T) {
+	for host, ok := range map[string]bool{
+		"zuhause.example.org": true, "203.0.113.5": true, "2001:db8::1": true,
+		"zuhause.example.org:443": false, "203.0.113.5:443": false, "[2001:db8::1]": false,
+	} {
+		if _, err := NewState(host, "www.example.com", 443, 443); (err == nil) != ok {
+			t.Errorf("%s: %v", host, err)
+		}
+	}
+}
+
+type packets []M.Socksaddr
+
+func (p *packets) ReadPacket(buffer *buf.Buffer) (M.Socksaddr, error) {
+	if len(*p) == 0 {
+		return M.Socksaddr{}, io.EOF
+	}
+	next := (*p)[0]
+	*p = (*p)[1:]
+	buffer.WriteString(next.String())
+	return next, nil
+}
+
+func TestLocalhostGuardChecksEveryPacket(t *testing.T) {
+	name := M.ParseSocksaddrHostPort("spiel.example.org", 9)
+	queue := packets{name}
+	for _, address := range []string{"127.0.0.1", "8.8.8.8", "::ffff:127.0.0.1", "0.0.0.0", "::1", "::", "::1%lo", "192.168.1.5", "2001:db8::1"} {
+		queue = append(queue, M.ParseSocksaddrHostPort(address, 9))
+	}
+	queue = append(queue, M.ParseSocksaddrHostPort("anderer.example.org", 9))
+	conn := localhostGuard{}.RoutedPacketConnection(t.Context(), struct {
+		N.PacketReader
+		N.PacketWriter
+		net.Conn
+	}{PacketReader: &queue}, adapter.InboundContext{Destination: name}, nil, nil)
+
+	var got []string
+	for {
+		buffer := buf.NewPacket()
+		destination, err := conn.ReadPacket(buffer)
+		if err != nil {
+			break
+		}
+		if string(buffer.Bytes()) != destination.String() {
+			t.Errorf("Paket an %s enthält Reste eines verworfenen: %s", destination, buffer.Bytes())
+		}
+		got = append(got, destination.String())
+		buffer.Release()
+	}
+	want := []string{"spiel.example.org:9", "8.8.8.8:9", "192.168.1.5:9", "[2001:db8::1]:9"}
+	if !slices.Equal(got, want) {
+		t.Errorf("durchgelassen: %v, erwartet: %v", got, want)
+	}
+}
+
+// Prüft die Regeln des Servers mit echten Verbindungen zu einem Dienst, der nur auf localhost lauscht.
+func TestLocalhostServicesStayPrivate(t *testing.T) {
+	private, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer private.Close()
+	hits := make(chan struct{}, 10)
+	go func() {
+		for {
+			conn, err := private.Accept()
+			if err != nil {
+				return
+			}
+			hits <- struct{}{}
+			conn.Close()
+		}
+	}()
+	port := private.Addr().(*net.TCPAddr).Port
+	free, err := net.Listen("tcp", ":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newState(t)
+	s.ListenPort = uint16(free.Addr().(*net.TCPAddr).Port)
+	free.Close()
+	instance, err := engine.New(t.Context(), s.config("127.0.0.1", port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer instance.Close()
+	if err := instance.Start(); err != nil {
+		t.Fatal(err)
+	}
+	reached := func(host string, port uint16) bool {
+		ours, theirs := net.Pipe()
+		defer ours.Close()
+		done := make(chan struct{})
+		go instance.Router().RouteConnectionEx(t.Context(), theirs, adapter.InboundContext{
+			Inbound: engine.PathHTTPS, Destination: M.ParseSocksaddrHostPort(host, port),
+		}, func(error) { close(done) })
+		select {
+		case <-hits:
+			return true
+		case <-done:
+		case <-time.After(3 * time.Second):
+		}
+		select {
+		case <-hits:
+			return true
+		case <-time.After(50 * time.Millisecond):
+			return false
+		}
+	}
+	if !reached(engine.Host, engine.ProbePort) {
+		t.Fatal("Gegenprobe: der Messpunkt muss erreichbar sein")
+	}
+	for _, host := range []string{"127.0.0.1", "127.8.8.8", "0.0.0.0", "::ffff:127.0.0.1", "::1%lo", "localhost"} {
+		if reached(host, uint16(port)) {
+			t.Errorf("Dienst auf localhost ist über %s erreichbar", host)
 		}
 	}
 }
