@@ -110,7 +110,7 @@ jobs:
       - run: install -m 755 dist/${{ matrix.datei }} heimvpn-neu
       - name: Einrichten und beide Wege messen
         run: |
-          sudo BINARY=./heimvpn-neu ./testserver.sh "$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')" >ausgabe.txt || { grep -v heimvpn:// ausgabe.txt; sudo ss -Hatunp 'sport = :443'; sudo journalctl -u heimvpn --no-pager | tail -20; exit 1; }
+          sudo BINARY=./heimvpn-neu ./testserver.sh "$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')" >ausgabe.txt || { grep -v heimvpn:// ausgabe.txt; sudo test/port443.sh; sudo journalctl -u heimvpn --no-pager | tail -20; exit 1; }
           grep -v heimvpn:// ausgabe.txt
           heimvpn test "$(grep '^heimvpn://' ausgabe.txt)" | tee messung.txt
           [ "$(grep -c Mbit/s messung.txt)" = 2 ] || { sudo journalctl -u heimvpn --no-pager | tail -20; exit 1; }
@@ -163,7 +163,7 @@ jobs:
       - run: install -m 755 dist/heimvpn-linux-amd64 heimvpn-neu
       - name: Release einrichten, aktualisieren, mit altem Link verbinden
         run: |
-          sudo ./testserver.sh "$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')" >ausgabe.txt || { sudo ss -Hatunp 'sport = :443'; exit 1; }
+          sudo ./testserver.sh "$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')" >ausgabe.txt || { sudo test/port443.sh; exit 1; }
           sudo ./heimvpn-neu server update
           cmp heimvpn-neu /usr/local/bin/heimvpn
           uid=$(awk '/^Uid:/ {print $2}' /proc/$(systemctl show -p MainPID --value heimvpn)/status); echo "Dienst läuft mit Benutzernummer $uid"
