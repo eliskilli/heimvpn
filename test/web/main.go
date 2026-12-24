@@ -19,7 +19,7 @@ import (
 )
 
 // serveDNS beantwortet jede Frage mit derselben Adresse, wie der DNS-Server eines fremden WLANs.
-func serveDNS(answer net.IP) {
+func serveDNS(answer net.IP, only4 bool) {
 	socket, err := net.ListenPacket("udp", ":53")
 	if err != nil {
 		panic(err)
@@ -37,6 +37,9 @@ func serveDNS(answer net.IP) {
 		if end += 5; end > n {
 			continue
 		}
+		if only4 && query[end-3] == 28 {
+			continue // wie manche Router: Fragen nach IPv6 bleiben ohne Antwort
+		}
 		reply := append([]byte{query[0], query[1], 0x81, 0x80, 0, 1, 0, 0, 0, 0, 0, 0}, query[12:end]...)
 		if query[end-3] == 1 { // Frage nach IPv4
 			reply[7] = 1
@@ -48,13 +51,14 @@ func serveDNS(answer net.IP) {
 
 func main() {
 	dns := flag.String("dns", "", "nur DNS: jede Frage mit dieser Adresse beantworten")
+	only4 := flag.Bool("nur4", false, "mit -dns: Fragen nach IPv6 nicht beantworten")
 	plain := flag.String("plain", "", "nur diesen Dienst anbieten")
 	text := flag.String("text", "", "Antwort des Dienstes")
 	address := flag.String("http", ":80", "Adresse für „das Internet“")
 	certFile := flag.String("cert", "", "Zertifikat der Tarn-Webseite hier ablegen")
 	flag.Parse()
 	if *dns != "" {
-		serveDNS(net.ParseIP(*dns))
+		serveDNS(net.ParseIP(*dns), *only4)
 	}
 	if *plain != "" {
 		panic(http.ListenAndServe(*plain, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, *text) })))

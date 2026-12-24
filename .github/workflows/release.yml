@@ -65,4 +65,6 @@ jobs:
 
           Die Dateien sind nicht signiert, Windows warnt deshalb beim ersten Start. Dass sie aus dem Quelltext hier entstanden sind, zeigt `gh attestation verify HeimVPN.exe --repo eliskilli/heimvpn`. Prüfsummen stehen in `SHA256SUMS.txt`, Lizenzen in `LICENSE` und `LIZENZEN.txt`.
           TEXT
+          # GitHub lehnt das Release sonst nur mit „403“ ab, wenn sich inzwischen ein Workflow geändert hat.
+          [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA" ] || { echo "::error::Im Zweig main ist inzwischen etwas Neues. Bitte das Release noch einmal starten."; exit 1; }
           gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" dist/* --target "$GITHUB_SHA" --title "HeimVPN ${VERSION#v}" --notes-file notes.md

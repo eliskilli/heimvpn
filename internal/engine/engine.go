@@ -14,7 +14,6 @@ import (
 	"github.com/sagernet/sing-box/adapter/service"
 	"github.com/sagernet/sing-box/dns"
 	"github.com/sagernet/sing-box/dns/transport"
-	"github.com/sagernet/sing-box/dns/transport/local"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/protocol/direct"
 	"github.com/sagernet/sing-box/protocol/group"
@@ -52,7 +51,7 @@ func New(ctx context.Context, config M) (*box.Box, error) {
 
 	resolvers := dns.NewTransportRegistry()
 	transport.RegisterUDP(resolvers)
-	local.RegisterTransport(resolvers)
+	registerLocalDNS(resolvers)
 
 	ctx = box.Context(ctx, inbounds, outbounds, endpoint.NewRegistry(), resolvers, service.NewRegistry(), certificate.NewRegistry())
 	raw, err := json.Marshal(config)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"math/rand/v2"
+	"slices"
 	"sync"
 	"time"
 )
@@ -16,6 +17,10 @@ type network interface {
 	Select(path string)
 	// Keep hält nur die Verbindungen dieser Wege offen, wenn gerade nichts läuft.
 	Keep(paths ...string)
+	// Fresh lässt den nächsten Ping eine neue Verbindung aufbauen, wie es auch die Programme des Nutzers tun.
+	Fresh(path string)
+	// Reset trennt alles, was noch an einem toten Weg hängt, auch die Verbindungen der Programme.
+	Reset(ctx context.Context)
 	Received() int64 // bisher vom Nutzer empfangene Bytes
 }
 
@@ -24,6 +29,8 @@ type timing struct {
 	pingAgain         time.Duration // Abstand nach einem Fehlschlag
 	retry             time.Duration
 	check, recheck    time.Duration
+	fresh             time.Duration // so oft prüft ein Ping auch den Aufbau einer neuen Verbindung
+	revive            time.Duration // so lange nach der Messung wird ein ausgefallener Weg wieder probiert
 	full, small       time.Duration
 	fullBytes         int64
 	smallBytes        int64
@@ -32,7 +39,7 @@ type timing struct {
 
 var defaultTiming = timing{
 	ping: 5 * time.Second, pingTimeout: 4 * time.Second, pingAgain: time.Second, retry: 3 * time.Second,
-	check: 10 * time.Minute, recheck: 30 * time.Second,
+	check: 10 * time.Minute, recheck: 30 * time.Second, fresh: 30 * time.Second, revive: time.Minute,
 	full: 3 * time.Second, small: 2 * time.Second,
 	fullBytes: 25 << 20, smallBytes: 4 << 20,
 	failures: 2,
@@ -136,7 +143,10 @@ func (m *monitor) measure(ctx context.Context, current string) bool {
 	}
 	m.use(best)
 	m.net.Keep(best) // sonst sendet der ungenutzte Weg stundenlang regelmäßige Lebenszeichen
-	speed, _ := m.capacity(ctx, best)
+	speed, err := m.capacity(ctx, best)
+	if err != nil { // mit einem Startwert nahe 0 fiele eine Drosselung nie auf
+		speed = results[slices.Index(m.paths, best)].Mbit
+	}
 	m.set(func() { m.baseline, m.state = speed, Connected })
 	log.Printf("Aktiver Weg: %s", best)
 	return true
@@ -152,7 +162,8 @@ func (m *monitor) capacity(ctx context.Context, path string) (float64, error) {
 // run hält die Verbindung am Leben, bis ctx endet.
 func (m *monitor) run(ctx context.Context) {
 	failures, slow := 0, 0
-	nextCheck := time.Now().Add(m.t.check)
+	var nextCheck, nextFresh, nextRevive time.Time
+	revive := m.t.revive
 	// remeasure wählt neu und wiederholt das, bis wieder ein Weg geht.
 	remeasure := func(state State, current string) {
 		m.set(func() {
@@ -168,7 +179,8 @@ func (m *monitor) run(ctx context.Context) {
 				return
 			}
 		}
-		failures, slow, nextCheck = 0, 0, time.Now().Add(m.t.check)
+		now := time.Now()
+		failures, slow, nextCheck, nextFresh, nextRevive = 0, 0, now.Add(m.t.check), now.Add(m.t.fresh), now.Add(revive)
 	}
 
 	remeasure(Measuring, "")
@@ -187,9 +199,11 @@ func (m *monitor) run(ctx context.Context) {
 		case <-time.After(wait):
 		}
 		_, active, _ := m.snapshot()
-		pingCtx, cancel := context.WithTimeout(ctx, m.t.pingTimeout)
-		_, err := m.net.Ping(pingCtx, active)
-		cancel()
+		if time.Now().After(nextFresh) {
+			m.net.Fresh(active)
+			nextFresh = time.Now().Add(m.t.fresh*2/3 + rand.N(m.t.fresh*2/3))
+		}
+		err := m.ping(ctx, active)
 		if ctx.Err() != nil {
 			return
 		}
@@ -197,11 +211,24 @@ func (m *monitor) run(ctx context.Context) {
 			failures++
 			log.Printf("Weg %s antwortet nicht (%d/%d): %v", active, failures, m.t.failures, err)
 			if failures >= m.t.failures {
+				m.net.Reset(ctx)
+				revive = m.t.revive
 				remeasure(Reconnecting, "")
 			}
 			continue
 		}
 		failures = 0
+		if time.Now().After(nextRevive) {
+			// Der ausgefallene Weg kann der schnellere sein. Der Abstand wächst, falls er doch nichts taugt.
+			revive = min(2*revive, m.t.check)
+			nextRevive = time.Now().Add(revive)
+			if m.revived(ctx) {
+				log.Print("Ein ausgefallener Weg antwortet wieder")
+				remeasure(Measuring, active)
+				continue
+			}
+			m.net.Keep(active)
+		}
 		if time.Now().Before(nextCheck) {
 			continue
 		}
@@ -217,6 +244,19 @@ func (m *monitor) run(ctx context.Context) {
 			remeasure(Measuring, active)
 		}
 	}
+}
+
+func (m *monitor) ping(ctx context.Context, path string) error {
+	ctx, cancel := context.WithTimeout(ctx, m.t.pingTimeout)
+	defer cancel()
+	_, err := m.net.Ping(ctx, path)
+	return err
+}
+
+// revived meldet, ob ein bei der letzten Messung ausgefallener Weg wieder antwortet.
+func (m *monitor) revived(ctx context.Context) bool {
+	_, _, results := m.snapshot()
+	return slices.ContainsFunc(results, func(r Result) bool { return !r.OK && m.ping(ctx, r.Path) == nil })
 }
 
 func sleep(ctx context.Context, d time.Duration) bool {

@@ -39,6 +39,22 @@ type fakeNet struct {
 	selected string
 	switches int
 	kept     []string
+	stale    bool // neue Verbindungen scheitern, bestehende gehen weiter
+	fresh    bool // der nächste Ping baut eine neue Verbindung auf
+	noSmall  bool // die nächste kleine Messung scheitert
+	resets   int
+}
+
+func (f *fakeNet) Fresh(string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.fresh = true
+}
+
+func (f *fakeNet) Reset(context.Context) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.resets++
 }
 
 func (f *fakeNet) Keep(paths ...string) {
@@ -56,18 +72,22 @@ func (f *fakeNet) set(path string, speed float64) {
 func (f *fakeNet) Ping(_ context.Context, path string) (time.Duration, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.speed[path] == 0 {
+	if f.speed[path] == 0 || f.stale && f.fresh && path == "http3" {
 		return 0, errors.New("gesperrt")
 	}
 	return time.Millisecond, nil
 }
 
-func (f *fakeNet) Download(_ context.Context, path string, _ int64, _ time.Duration) (float64, error) {
+func (f *fakeNet) Download(_ context.Context, path string, limit int64, _ time.Duration) (float64, error) {
 	time.Sleep(2 * time.Millisecond)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.speed[path] == 0 {
 		return 0, errors.New("gesperrt")
+	}
+	if limit == 1 && f.noSmall {
+		f.noSmall = false
+		return 0, errors.New("abgebrochen")
 	}
 	f.received += int64(f.user * 1e6 / 8 * 0.002)
 	return f.speed[path] - f.user, nil
@@ -90,10 +110,15 @@ func (f *fakeNet) Received() int64 {
 
 func startMonitor(t *testing.T, speed map[string]float64) (*fakeNet, *monitor) {
 	t.Helper()
-	net := &fakeNet{speed: speed}
+	return start(t, &fakeNet{speed: speed})
+}
+
+func start(t *testing.T, net *fakeNet) (*fakeNet, *monitor) {
+	t.Helper()
 	ms := time.Millisecond
 	m := newMonitor(net, []string{"https", "http3"}, timing{
 		ping: 2 * ms, pingTimeout: 50 * ms, pingAgain: ms, retry: 2 * ms, check: 20 * ms, recheck: 4 * ms, full: ms, small: ms, failures: 3,
+		fresh: 10 * ms, revive: 10 * ms, fullBytes: 2, smallBytes: 1,
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -165,4 +190,31 @@ func TestOwnDownloadIsNotMistakenForThrottling(t *testing.T) {
 		t.Errorf("%d unnötige Wechsel", net.switches)
 	}
 	net.mu.Unlock()
+}
+
+func TestNoticesWhenOnlyNewConnectionsFail(t *testing.T) {
+	net, m := startMonitor(t, map[string]float64{"https": 50, "http3": 90})
+	waitFor(t, m, Connected, "http3")
+	net.mu.Lock()
+	net.stale = true
+	net.mu.Unlock()
+	waitFor(t, m, Connected, "https")
+	if net.mu.Lock(); net.resets == 0 {
+		t.Error("tote Verbindungen bleiben offen")
+	}
+	net.mu.Unlock()
+}
+
+func TestReturnsToFasterPathAfterOutage(t *testing.T) {
+	net, m := startMonitor(t, map[string]float64{"https": 3, "http3": 0})
+	waitFor(t, m, Connected, "https")
+	net.set("http3", 90)
+	waitFor(t, m, Connected, "http3")
+}
+
+func TestThrottlingIsNoticedAfterFailedBaseline(t *testing.T) {
+	net, m := start(t, &fakeNet{speed: map[string]float64{"https": 50, "http3": 90}, noSmall: true})
+	waitFor(t, m, Connected, "http3")
+	net.set("http3", 3)
+	waitFor(t, m, Connected, "https")
 }
