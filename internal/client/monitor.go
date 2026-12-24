@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"log"
+	"math/rand/v2"
 	"sync"
 	"time"
 )
@@ -13,6 +14,8 @@ type network interface {
 	// Download lädt höchstens limit Bytes und höchstens so lange wie duration.
 	Download(ctx context.Context, path string, limit int64, duration time.Duration) (float64, error)
 	Select(path string)
+	// Keep hält nur die Verbindungen dieser Wege offen, wenn gerade nichts läuft.
+	Keep(paths ...string)
 	Received() int64 // bisher vom Nutzer empfangene Bytes
 }
 
@@ -81,6 +84,7 @@ func (m *monitor) use(path string) {
 
 // measure prüft alle Wege und stellt den besten ein. false heißt: kein Weg funktioniert.
 func (m *monitor) measure(ctx context.Context, current string) bool {
+	m.net.Keep(m.paths...)
 	results := make([]Result, len(m.paths))
 	type answer struct {
 		index int
@@ -131,6 +135,7 @@ func (m *monitor) measure(ctx context.Context, current string) bool {
 		return false
 	}
 	m.use(best)
+	m.net.Keep(best) // sonst sendet der ungenutzte Weg stundenlang regelmäßige Lebenszeichen
 	speed, _ := m.capacity(ctx, best)
 	m.set(func() { m.baseline, m.state = speed, Connected })
 	log.Printf("Aktiver Weg: %s", best)
@@ -168,7 +173,7 @@ func (m *monitor) run(ctx context.Context) {
 
 	remeasure(Measuring, "")
 	for {
-		wait := m.t.ping
+		wait := m.t.ping*3/5 + rand.N(m.t.ping*2/5) // unregelmäßig, denn ein fester Takt fällt auf
 		if failures > 0 {
 			wait = m.t.pingAgain
 		}

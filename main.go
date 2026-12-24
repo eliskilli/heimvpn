@@ -26,7 +26,7 @@ const help = `HeimVPN
 
 Auf dem Gerät unterwegs:
   heimvpn                       Oberfläche öffnen
-  heimvpn connect [LINK]        verbinden ohne Oberfläche
+  heimvpn connect [LINK]        verbinden ohne Oberfläche, fragt beim ersten Mal nach dem Link
   heimvpn test [LINK]           nur messen, ändert nichts am System
   heimvpn unlock                Internet nach einem Absturz ohne VPN freigeben
 
@@ -127,7 +127,12 @@ func access(args []string) (*profile.Profile, error) {
 		}
 		p, err := profile.Load(path)
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, errors.New("es ist noch kein Zugang gespeichert, bitte den heimvpn://-Link angeben")
+			// Abfragen statt als Parameter: Die Parameter eines Programms sieht jeder Nutzer des Rechners.
+			link, err := ask(bufio.NewReader(os.Stdin), "Zugangslink deines Servers (heimvpn://…) einfügen:", "")
+			if err != nil {
+				return nil, err
+			}
+			return profile.Parse(link)
 		}
 		return p, err
 	}
@@ -176,14 +181,12 @@ func connect(ctx context.Context, args []string) (err error) {
 	if err != nil {
 		return err
 	}
-	if len(args) > 0 { // beim nächsten Mal geht es ohne Link
-		path, err := profile.Path()
-		if err != nil {
-			return err
-		}
-		if err := p.Save(path); err != nil {
-			return err
-		}
+	path, err := profile.Path()
+	if err != nil {
+		return err
+	}
+	if err := p.Save(path); err != nil { // beim nächsten Mal geht es ohne Link
+		return err
 	}
 	session, err := client.Connect(p)
 	if err != nil {

@@ -150,6 +150,16 @@ func TestCheckDisguise(t *testing.T) {
 	}
 }
 
+func TestOffersHTTP3(t *testing.T) {
+	for header, want := range map[string]bool{`h3=":443"; ma=86400`: true, `h2=":443"`: false, "": false} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Header().Set("Alt-Svc", header) }))
+		if got := OffersHTTP3(t.Context(), srv.Client(), srv.URL); got != want {
+			t.Errorf("%q: %v", header, got)
+		}
+		srv.Close()
+	}
+}
+
 func TestWarnsAboutLocalAddress(t *testing.T) {
 	for host, want := range map[string]bool{
 		"192.168.178.20": true, "10.0.0.5": true, "100.64.3.4": true, "fe80::1": true, "fd00::1": true,

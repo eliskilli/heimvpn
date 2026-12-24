@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"os"
@@ -129,6 +130,7 @@ func hasIPv6() bool {
 type tunnel struct {
 	box            *box.Box
 	selector       *group.Selector
+	outbounds      map[string]adapter.Outbound
 	clients        map[string]*http.Client
 	received, sent atomic.Int64
 }
@@ -140,7 +142,7 @@ func newTunnel(ctx context.Context, p *profile.Profile, withAdapter bool) (*tunn
 	if err != nil {
 		return nil, err
 	}
-	t := &tunnel{box: instance, clients: map[string]*http.Client{}}
+	t := &tunnel{box: instance, outbounds: map[string]adapter.Outbound{}, clients: map[string]*http.Client{}}
 	instance.Router().AppendTracker(t)
 	if err := instance.Start(); err != nil {
 		instance.Close()
@@ -150,6 +152,7 @@ func newTunnel(ctx context.Context, p *profile.Profile, withAdapter bool) (*tunn
 	t.selector = out.(*group.Selector)
 	for _, path := range paths {
 		out, _ := instance.Outbound().Outbound(path)
+		t.outbounds[path] = out
 		t.clients[path] = &http.Client{Transport: &http.Transport{
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 				return out.DialContext(ctx, N.NetworkTCP, M.ParseSocksaddrHostPort(engine.Host, engine.ProbePort))
@@ -184,7 +187,8 @@ func (t *tunnel) get(ctx context.Context, path, target string) (*http.Response, 
 
 func (t *tunnel) Ping(ctx context.Context, path string) (time.Duration, error) {
 	start := time.Now()
-	response, err := t.get(ctx, path, "/ping")
+	// Anfrage und Antwort sind jedes Mal anders lang, damit im fremden Netz kein festes Muster entsteht.
+	response, err := t.get(ctx, path, "/ping?"+strings.Repeat("x", rand.IntN(400)))
 	if err != nil {
 		return 0, err
 	}
@@ -239,7 +243,20 @@ func (t *tunnel) Download(ctx context.Context, path string, limit int64, duratio
 }
 
 func (t *tunnel) Select(path string) { t.selector.SelectOutbound(path) }
-func (t *tunnel) Received() int64    { return t.received.Load() }
+
+func (t *tunnel) Keep(paths ...string) {
+	for path, client := range t.clients {
+		keep := slices.Contains(paths, path)
+		if !keep {
+			client.CloseIdleConnections()
+		}
+		if keeper, ok := t.outbounds[path].(adapter.IdleConnectionKeeper); ok {
+			keeper.SetKeepIdleConnections(keep)
+		}
+	}
+}
+
+func (t *tunnel) Received() int64 { return t.received.Load() }
 
 func (t *tunnel) RoutedConnection(_ context.Context, conn net.Conn, _ adapter.InboundContext, _ adapter.Rule, _ adapter.Outbound) net.Conn {
 	return bufio.NewInt64CounterConn(conn, []*atomic.Int64{&t.sent}, []*atomic.Int64{&t.received})

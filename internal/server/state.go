@@ -167,7 +167,6 @@ func (s *State) Profile(name string) (*profile.Profile, error) {
 		return nil, fmt.Errorf("Zertifikat in der Server-Datei ist beschädigt: %w", err)
 	}
 	pin := sha256.Sum256(cert.RawSubjectPublicKeyInfo)
-	hash := sha256.Sum256(cert.Raw)
 
 	p := profile.New(name)
 	p.Host, p.TCPPort, p.UDPPort, p.SNI = s.Host, s.PublicPort, s.PublicPort, s.SNI
@@ -175,7 +174,6 @@ func (s *State) Profile(name string) (*profile.Profile, error) {
 	p.PublicKey = base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes())
 	p.ShortID = s.ShortID
 	p.CertPin = base64.StdEncoding.EncodeToString(pin[:])
-	p.CertHash = hex.EncodeToString(hash[:])
 	return &p, p.Validate()
 }
 

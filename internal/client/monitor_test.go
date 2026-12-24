@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -37,6 +38,13 @@ type fakeNet struct {
 	received int64
 	selected string
 	switches int
+	kept     []string
+}
+
+func (f *fakeNet) Keep(paths ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.kept = paths
 }
 
 func (f *fakeNet) set(path string, speed float64) {
@@ -110,6 +118,16 @@ func waitFor(t *testing.T, m *monitor, state State, active string) {
 func TestPicksFasterPath(t *testing.T) {
 	_, m := startMonitor(t, map[string]float64{"https": 90, "http3": 2})
 	waitFor(t, m, Connected, "https")
+}
+
+func TestKeepsOnlyTheUsedPathOpen(t *testing.T) {
+	net, m := startMonitor(t, map[string]float64{"https": 50, "http3": 90})
+	waitFor(t, m, Connected, "http3")
+	net.mu.Lock()
+	defer net.mu.Unlock()
+	if !slices.Equal(net.kept, []string{"http3"}) {
+		t.Errorf("offen bleiben %v", net.kept)
+	}
 }
 
 func TestSwitchesWhenPathDies(t *testing.T) {

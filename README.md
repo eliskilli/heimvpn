@@ -36,7 +36,8 @@ sudo ./heimvpn-linux-amd64 server setup
 
 Das Programm fragt drei Dinge ab, richtet den Dienst ein und zeigt zwei **Portfreigaben** (TCP und UDP 443), die du
 im Router anlegst. Am Ende steht dein Zugangslink `heimvpn://…`. Behandle ihn wie ein Passwort. Noch einmal zeigt ihn
-`sudo heimvpn server link laptop`.
+`sudo heimvpn server link laptop`. Benutze selbst nur Links von deinem eigenen Server, denn über ihn läuft dein ganzes
+Internet.
 
 Ist Port 443 schon belegt, hilft `--listen 8443`. Im Router leitest du dann 443 auf 8443 weiter.
 
@@ -58,15 +59,16 @@ Browser, sondern das schwarze Fenster. Lass es offen.
 
 **Linux** (braucht das Paket `nftables`):
 ```bash
-sudo ./heimvpn-linux-amd64 connect 'heimvpn://…'
+sudo ./heimvpn-linux-amd64 connect
 ```
+Beim ersten Mal fragt das Programm nach dem Link und merkt ihn sich.
 
-**Handy:** `server setup` und `server link` geben auch `vless://`- und `hysteria2://`-Links für Apps wie sing-box oder
-Hiddify aus.
+**Handy:** `server setup` und `server link` geben auch einen `vless://`-Link für Apps wie sing-box oder Hiddify aus. Er
+nutzt nur den HTTPS-Weg, weil solche Apps beim HTTP/3-Weg den Server nicht zuverlässig prüfen.
 
 **Nur messen**, ohne etwas umzustellen:
 ```bash
-./heimvpn-linux-amd64 test 'heimvpn://…'
+./heimvpn-linux-amd64 test
 ```
 
 Im VPN ist dein Server immer unter `10.255.77.1` erreichbar, auch wenn beide Netze dieselben Adressen benutzen.

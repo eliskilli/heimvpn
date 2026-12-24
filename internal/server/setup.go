@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"net/http"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -111,6 +112,10 @@ func Setup(ctx context.Context, o SetupOptions, out io.Writer) error {
 		defer cancel()
 		if err := CheckDisguise(checkCtx, net.JoinHostPort(o.SNI, "443"), o.SNI, nil); err != nil {
 			return fmt.Errorf("%w. Bitte mit --sni eine andere Webseite wählen", err)
+		}
+		if !OffersHTTP3(checkCtx, http.DefaultClient, "https://"+o.SNI) {
+			fmt.Fprintf(out, "\nHinweis: %s kündigt kein HTTP/3 an. In einem strengen Netz fällt der HTTP/3-Weg dann eher auf. "+
+				"Wähle mit --sni eine andere Webseite oder gib im Router nur TCP frei.\n", o.SNI)
 		}
 	}
 	if onlyLocal(o.Host) {
@@ -240,9 +245,8 @@ func PrintAccess(out io.Writer, s *State, device string) error {
 	if err != nil {
 		return err
 	}
-	links := p.AppLinks()
 	fmt.Fprintf(out, "\nZugang für %q. Der Link ist wie ein Passwort, also nicht öffentlich teilen:\n\n%s\n\n"+
-		"Für Handy-Apps wie sing-box oder Hiddify:\n\n%s\n\n%s\n", device, p.Link(), links[0], links[1])
+		"Für Handy-Apps wie sing-box oder Hiddify, nur der HTTPS-Weg:\n\n%s\n", device, p.Link(), p.AppLink())
 	return nil
 }
 

@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"heimvpn/internal/engine"
@@ -82,7 +83,9 @@ func probeHandler() http.Handler {
 	block := make([]byte, 1<<20)
 	rand.NewChaCha8([32]byte{}).Read(block)
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /ping", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "ok") })
+	mux.HandleFunc("GET /ping", func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, strings.Repeat("o", 1+rand.IntN(400)))
+	})
 	mux.HandleFunc("GET /down", func(w http.ResponseWriter, r *http.Request) {
 		n, err := strconv.ParseInt(r.URL.Query().Get("bytes"), 10, 64)
 		if err != nil || n < 1 || n > 1<<30 {
@@ -160,4 +163,18 @@ func CheckDisguise(ctx context.Context, address, sni string, base *tls.Config) e
 		return fmt.Errorf("%s spricht kein HTTP/2 und fällt damit als Tarnung auf", sni)
 	}
 	return nil
+}
+
+// OffersHTTP3 meldet, ob die Webseite HTTP/3 ankündigt. Nur dann ist der HTTP/3-Weg eine passende Tarnung.
+func OffersHTTP3(ctx context.Context, client *http.Client, url string) bool {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return false
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return false
+	}
+	response.Body.Close()
+	return strings.Contains(response.Header.Get("Alt-Svc"), "h3=")
 }

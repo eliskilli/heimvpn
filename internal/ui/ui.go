@@ -67,12 +67,14 @@ func (a *App) Handler(token string) http.Handler {
 	post := func(name string, action func(*http.Request) error) {
 		mux.HandleFunc("POST "+base+"/"+name, func(w http.ResponseWriter, r *http.Request) {
 			r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
-			a.mu.Lock()
-			a.lastErr = ""
-			if err := action(r); err != nil {
-				a.lastErr = err.Error()
-			}
-			a.mu.Unlock()
+			func() {
+				a.mu.Lock()
+				defer a.mu.Unlock() // auch nach einem Programmfehler, sonst hängt die Oberfläche
+				a.lastErr = ""
+				if err := action(r); err != nil {
+					a.lastErr = err.Error()
+				}
+			}()
 			a.writeStatus(w)
 		})
 	}

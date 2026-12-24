@@ -43,3 +43,19 @@ func TestExplain(t *testing.T) {
 		}
 	}
 }
+
+// Kein Zugangslink darf das Programm zum Absturz bringen, denn dann ist die Notsperre schon an.
+func FuzzConfig(f *testing.F) {
+	f.Add("zuhause.example", "www.example.com", "bf000d23-0752-40b4-affe-68f7707a9661", "jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0", "0123456789abcdef", "geheim", "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=")
+	f.Fuzz(func(t *testing.T, host, sni, uuid, key, id, password, pin string) {
+		p := profile.New("x")
+		p.Host, p.SNI, p.UUID, p.PublicKey, p.ShortID, p.Password, p.CertPin, p.TCPPort, p.UDPPort = host, sni, uuid, key, id, password, pin, 443, 443
+		parsed, err := profile.Parse(p.Link())
+		if err != nil {
+			return
+		}
+		if instance, err := engine.New(t.Context(), config(parsed, false)); err == nil {
+			instance.Close()
+		}
+	})
+}
