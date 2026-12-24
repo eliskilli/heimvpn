@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -259,15 +260,25 @@ func explain(path string, err error) error {
 		port = "UDP"
 	}
 	log.Printf("Weg %s: %v", path, err)
+	is := func(codes ...syscall.Errno) bool {
+		return slices.ContainsFunc(codes, func(code syscall.Errno) bool { return errors.Is(err, code) })
+	}
+	says := func(text string) bool { return strings.Contains(err.Error(), text) } // wo sing-box keinen Fehlertyp liefert
 	switch {
-	case strings.Contains(err.Error(), "lookup "): // sing-box liefert dafür keinen eigenen Fehlertyp
+	case says("lookup "):
 		return errors.New("die Server-Adresse lässt sich nicht auflösen. Ist der DynDNS-Name richtig und das Internet erreichbar?")
 	case errors.Is(err, context.DeadlineExceeded):
 		return fmt.Errorf("keine Antwort. Das Netz sperrt diesen Weg oder die %s-Portfreigabe am Router fehlt", port)
-	case errors.Is(err, syscall.ECONNREFUSED):
+	case is(syscall.ECONNREFUSED, 10061): // Windows hat eigene Nummern
 		return fmt.Errorf("Verbindung abgelehnt. Läuft der Server, und zeigt die %s-Portfreigabe auf ihn?", port)
+	case is(syscall.ENETUNREACH, syscall.EHOSTUNREACH, 10051, 10065):
+		return errors.New("dieses Gerät hat gerade kein Internet. Prüfe WLAN oder Kabel")
+	case says("reality verification failed"), says("unrecognized remote public key"):
+		return errors.New("der Schlüssel des Servers passt nicht zu deinem Zugang. Hast du den Server neu eingerichtet? Dann hol dir dort einen neuen Link")
+	case errors.Is(err, io.EOF), says("authentication failed"):
+		return errors.New("der Server lehnt dieses Gerät ab. Vielleicht wurde es dort entfernt. Neuer Zugang: sudo heimvpn server add NAME")
 	}
-	return err
+	return fmt.Errorf("unerwarteter Fehler. Einzelheiten: %w", err)
 }
 
 // Status ist das, was die Oberfläche anzeigt.
@@ -325,7 +336,7 @@ func (s *Session) Close() error {
 	<-s.done
 	s.tunnel.Close()
 	if err := guard.Unlock(); err != nil {
-		return fmt.Errorf("die Notsperre ließ sich nicht aufheben, ein Neustart des Rechners löst sie: %w", err)
+		return fmt.Errorf("die Notsperre ließ sich nicht aufheben, „Neu starten“ löst sie: %w", err)
 	}
 	return nil
 }

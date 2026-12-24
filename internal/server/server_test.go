@@ -150,6 +150,17 @@ func TestCheckDisguise(t *testing.T) {
 	}
 }
 
+func TestWarnsAboutLocalAddress(t *testing.T) {
+	for host, want := range map[string]bool{
+		"192.168.178.20": true, "10.0.0.5": true, "100.64.3.4": true, "fe80::1": true, "fd00::1": true,
+		"203.0.113.5": false, "100.128.0.1": false, "2001:db8::1": false, "zuhause.example.org": false,
+	} {
+		if onlyLocal(host) != want {
+			t.Errorf("%s: %v", host, !want)
+		}
+	}
+}
+
 func TestHostWithoutPort(t *testing.T) {
 	for host, ok := range map[string]bool{
 		"zuhause.example.org": true, "203.0.113.5": true, "2001:db8::1": true,

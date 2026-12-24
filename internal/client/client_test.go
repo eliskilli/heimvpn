@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"syscall"
 	"testing"
@@ -28,6 +29,11 @@ func TestEngineAcceptsConfig(t *testing.T) {
 
 func TestExplain(t *testing.T) {
 	for want, err := range map[string]error{
+		"Läuft der Server": fmt.Errorf("connectex: %w", syscall.Errno(10061)), // so meldet es Windows
+		"kein Internet":    fmt.Errorf("dial: %w", syscall.ENETUNREACH),
+		"neuen Link":       errors.New("reality verification failed"),
+		"lehnt dieses":     fmt.Errorf("get: %w", io.EOF),
+		"Einzelheiten: xy": errors.New("xy"),
 		"nicht auflösen":   errors.New("lookup zuhause.example: NXDOMAIN"),
 		"UDP-Portfreigabe": fmt.Errorf("get: %w", context.DeadlineExceeded),
 		"abgelehnt":        fmt.Errorf("dial: %w", syscall.ECONNREFUSED),

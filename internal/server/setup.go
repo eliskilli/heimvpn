@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -88,7 +89,12 @@ func Setup(ctx context.Context, o SetupOptions, out io.Writer) error {
 		return errors.New("systemd fehlt. Mit --no-service wird nur die Server-Datei angelegt, gestartet wird dann mit: heimvpn server run")
 	}
 	if _, err := os.Stat(o.StatePath); err == nil {
-		return fmt.Errorf("der Server ist schon eingerichtet (%s). Weitere Geräte: sudo heimvpn server add NAME, neue Version: server update", o.StatePath)
+		return fmt.Errorf("der Server ist schon eingerichtet.\n\n"+
+			"Link noch einmal zeigen:  sudo heimvpn server link NAME\n"+
+			"Weiteres Gerät:           sudo heimvpn server add NAME\n"+
+			"Neue Version:             server update\n\n"+
+			"Ganz neu anfangen, alle bisherigen Links werden ungültig:\n"+
+			"  sudo systemctl stop heimvpn && sudo rm %s\nDanach server setup noch einmal starten", o.StatePath)
 	}
 	state, err := NewState(o.Host, o.SNI, o.PublicPort, o.ListenPort)
 	if err != nil {
@@ -106,6 +112,10 @@ func Setup(ctx context.Context, o SetupOptions, out io.Writer) error {
 		if err := CheckDisguise(checkCtx, net.JoinHostPort(o.SNI, "443"), o.SNI, nil); err != nil {
 			return fmt.Errorf("%w. Bitte mit --sni eine andere Webseite wählen", err)
 		}
+	}
+	if onlyLocal(o.Host) {
+		fmt.Fprintf(out, "\nAchtung: %s gilt nur bei dir zuhause. Unterwegs brauchst du deinen DynDNS-Namen, zum Beispiel von MyFRITZ!, "+
+			"oder deine öffentliche IP.\n", o.Host)
 	}
 	if o.NoService {
 		if err := state.Save(o.StatePath); err != nil {
@@ -200,6 +210,12 @@ func Update(statePath string) error {
 		return err
 	}
 	return install(statePath)
+}
+
+// onlyLocal erkennt Adressen, die aus dem Internet nicht erreichbar sind, auch die von Anbietern mit CGNAT.
+func onlyLocal(host string) bool {
+	ip, err := netip.ParseAddr(host)
+	return err == nil && (ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || netip.MustParsePrefix("100.64.0.0/10").Contains(ip))
 }
 
 func portFree(port uint16) error {
