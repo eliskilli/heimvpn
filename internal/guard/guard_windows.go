@@ -93,7 +93,10 @@ func Lock() error {
 		"dieser Rechner": {{Field: wf.FieldFlags, Op: wf.MatchTypeFlagsAllSet, Value: wf.ConditionFlagIsLoopback}},
 	}
 	if id, ok := adapterID(); ok {
-		permits["Tunnel"] = []*wf.Match{is(wf.FieldIPLocalInterface, id)}
+		// Die Absenderadresse des Tunnels reicht nicht: Mit einer passenden Route schickt Windows solche Pakete über die
+		// Netzwerkkarte. Deshalb zählt, wo das Paket hinausgeht oder angekommen ist.
+		permits["Tunnel hinaus"] = []*wf.Match{is(wf.FieldIPLocalInterface, id), is(wf.FieldIPNexthopInterface, id)}
+		permits["Tunnel herein"] = []*wf.Match{is(wf.FieldIPLocalInterface, id), is(wf.FieldIPArrivalInterface, id)}
 	}
 	udp := is(wf.FieldIPProtocol, wf.IPProtoUDP)
 	only4 := map[string][]*wf.Match{

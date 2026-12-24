@@ -42,13 +42,15 @@ function Photo($app, $name) { # Bildschirmfoto ins Protokoll, damit man das Fens
   Write-Host '::endgroup::'
 }
 function Wait-Adapter { foreach ($i in 1..40) { if ((Get-NetAdapter -Name heimvpn -ErrorAction SilentlyContinue).Status -eq 'Up') { Start-Sleep 14; return 'Up' }; Start-Sleep -Milliseconds 500 } }
-# Schreibt mit, was über die Netzwerkkarten an 1.1.1.1 geht. Der Tunnel zählt nicht.
-function Capture($cards, $action) {
-  pktmon filter remove | Out-Null; pktmon filter add -i 1.1.1.1 | Out-Null
+# Schreibt mit, was über die Netzwerkkarten an eine Adresse geht. Der Tunnel zählt nicht.
+function Capture($cards, $address, $action) {
+  pktmon filter remove | Out-Null; pktmon filter add -i $address | Out-Null
   pktmon start --capture --comp $cards --pkt-size 128 --file-name "$dir\netz.etl" | Out-Null
   & $action | Out-Null; Start-Sleep 1
   pktmon stop | Out-Null; pktmon etl2txt "$dir\netz.etl" --out "$dir\netz.txt" | Out-Null
-  @(Select-String -Path "$dir\netz.txt" -Pattern '1\.1\.1\.1').Count
+  $seen = @(Get-Content "$dir\netz.txt" | Select-String -SimpleMatch " > $address.")
+  if ($seen) { $seen | Select-Object -First 3 | Out-String | Write-Host }
+  $seen.Count
 }
 # Ein Container ist aus Sicht von Windows ein fremder Rechner in einem eigenen Netz.
 $image = 'mcr.microsoft.com/windows/nanoserver:ltsc2025'
@@ -82,7 +84,7 @@ try {
   Check 'Internet geht direkt' (Reach 'http://1.1.1.1/') 'offen'
   $cards = @(pktmon list | Select-String '^\s*(\d+)\s+[0-9A-F]{2}-' | ForEach-Object { $_.Matches[0].Groups[1].Value })
   Write-Host "  Netzwerkkarten für den Mitschnitt: $cards"
-  Check 'Gegenprobe: Mitschnitt sieht direkten Verkehr' ((Capture $cards { Reach 'http://1.1.1.1/' }) -gt 0) 'True'
+  Check 'Gegenprobe: Mitschnitt sieht direkten Verkehr' ((Capture $cards '1.1.1.1' { Reach 'http://1.1.1.1/' }) -gt 0) 'True'
   Check 'Tunneladresse ist ohne VPN nicht erreichbar' (Fetch 'http://10.255.77.1:8080/') ''
 
   Check 'Gegenprobe: Name des Servers ist bekannt' (Resolve-DnsName $name -Type A -DnsOnly -ErrorAction SilentlyContinue | Select-Object -First 1).IPAddress $lan
@@ -109,12 +111,18 @@ try {
   Write-Host '4. Falsche Route aus dem fremden WLAN (TunnelVision)'
   route.exe add 1.1.1.1 mask 255.255.255.255 $route.NextHop | Out-Null
   Check 'Umweg am Tunnel vorbei ist gesperrt' (Reach 'http://1.1.1.1/') 'gesperrt'
-  # Ein Programm, das seine Verbindung an die Tunneladresse bindet, und eine Verbindung, die schon vor der Route bestand
-  $way = (Find-NetRoute -RemoteIPAddress 1.1.1.1 -LocalIPAddress 10.255.78.1 -ErrorAction SilentlyContinue | Select-Object -First 1).InterfaceAlias
-  Write-Host "  Windows schickt Pakete der Tunneladresse über: $way"
-  $leak = Capture $cards { curl.exe -s -m 4 -o NUL --interface 10.255.78.1 http://1.1.1.1/ }
-  if ($leak) { Get-Content "$dir\netz.txt" | Select-String '1\.1\.1\.1' | Select-Object -First 6 | Write-Host }
-  Check 'auch mit Absender aus dem Tunnel geht nichts vorbei' $leak 0
+  Check 'auch mit Absender aus dem Tunnel geht nichts vorbei' (Capture $cards '1.1.1.1' { curl.exe -s -m 4 -o NUL --interface 10.255.78.1 http://1.1.1.1/ }) 0
+  # Eine Verbindung, die durch den Tunnel läuft, wenn die falsche Route dazukommt
+  $open = New-Object System.Net.Sockets.TcpClient '10.255.77.1', 8080; $stream = $open.GetStream()
+  $say = { param($text) $bytes = [Text.Encoding]::ASCII.GetBytes($text); $stream.Write($bytes, 0, $bytes.Length); $stream.Flush() }
+  & $say "GET / HTTP/1.1`r`nHost: x`r`n"; Start-Sleep 1
+  $leak = Capture $cards '10.255.77.1' {
+    route.exe add 10.255.77.1 mask 255.255.255.255 $route.NextHop; Start-Sleep 1
+    try { & $say "Geheim: ja`r`n"; Start-Sleep 3 } catch { }
+  }
+  Check 'eine bestehende Verbindung weicht nicht aus dem Tunnel aus' $leak 0
+  $open.Close(); route.exe delete 10.255.77.1 | Out-Null; Start-Sleep 1
+  Check 'ohne die falsche Route geht der Tunnel weiter' (Fetch 'http://10.255.77.1:8080/') 'heimdienst'
 
   Write-Host '5. Absturz'
   Stop-Process $client -Force; Start-Sleep 3
@@ -122,7 +130,7 @@ try {
   Check 'Internet bleibt gesperrt' (Reach 'http://1.1.1.1/') 'gesperrt'
   Check 'Namensauflösung bleibt gesperrt' ([bool](Resolve-DnsName github.com -Type A -DnsOnly -QuickTimeout -ErrorAction SilentlyContinue)) 'False'
   Check 'andere Rechner im Netz kommen nicht herein' (From-Container "http://${lan}:8080/") 'gesperrt'
-  Write-Host "  Container ins Internet: $(From-Container 'http://1.1.1.1/')"
+  Check 'Container kommen nicht ins Internet' (From-Container 'http://1.1.1.1/') 'gesperrt'
   & $Exe unlock
   Check 'Sperre lässt sich aufheben' (Reach 'http://1.1.1.1/') 'offen'
 
