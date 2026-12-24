@@ -50,6 +50,27 @@ jobs:
       - name: Angriffe, dreimal hintereinander
         run: for i in 1 2 3; do sudo test/angriff.sh ./heimvpn ./web ./probe || exit 1; done
 
+  ausfall:
+    name: Ausfälle und Netzwechsel
+    needs: dateien
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: 1.27.5
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dateien
+          path: dist
+      - run: install -m 755 dist/heimvpn-linux-amd64 heimvpn && go build -o web ./test/web
+      - run: sudo apt-get install -y -qq iproute2 iptables nftables bind9-dnsutils >/dev/null
+      - run: |
+          sudo test/ausfall.sh ./heimvpn ./web | tee ausgabe.txt
+          ! grep -q 'wird nicht geprüft' ausgabe.txt
+        shell: bash
+
   scan:
     name: Bekannte Schwachstellen und Fuzzing
     runs-on: ubuntu-latest

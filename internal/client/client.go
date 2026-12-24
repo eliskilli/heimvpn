@@ -10,7 +10,6 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
-	"os"
 	"runtime"
 	"slices"
 	"strconv"
@@ -44,10 +43,13 @@ func config(p *profile.Profile, withAdapter bool) engine.M {
 			"servers": []engine.M{
 				// Namen löst der Server zuhause auf, damit das fremde Netz keine Anfragen sieht.
 				{"type": "udp", "tag": "zuhause", "server": engine.Host, "detour": switchTag},
-				// Nur für die Adresse des Servers selbst, bevor der Tunnel steht.
-				bootstrapDNS(),
+				// Nur für die Adresse des Servers selbst. Mit systemd-resolved liest sing-box dessen Quellen aus und fragt
+				// sie direkt, denn Anfragen von systemd-resolved am Tunnel vorbei hält die Notsperre auf.
+				{"type": "local", "tag": "vor-ort"},
 			},
 			"final": "zuhause", "strategy": "ipv4_only",
+			// Antwortet der fremde Namensserver nicht mehr, gilt die letzte Adresse weiter. Erneuert wird nebenher.
+			"optimistic": true,
 		},
 		"outbounds": []engine.M{
 			{
@@ -70,7 +72,7 @@ func config(p *profile.Profile, withAdapter bool) engine.M {
 		},
 		"route": engine.M{
 			"final": switchTag, "auto_detect_interface": withAdapter,
-			"default_domain_resolver": engine.M{"server": "vor-ort", "strategy": "prefer_ipv4"},
+			"default_domain_resolver": engine.M{"server": "vor-ort", "strategy": "prefer_ipv4", "timeout": "2s"},
 			"rules": []engine.M{
 				{"port": 53, "action": "hijack-dns"},
 				// IPv6 wird abgefangen und abgelehnt, sonst liefe es am Tunnel vorbei.
@@ -96,24 +98,6 @@ func config(p *profile.Profile, withAdapter bool) engine.M {
 		c["route"].(engine.M)["default_mark"] = guard.Mark
 	}
 	return c
-}
-
-// bootstrapDNS löst die Adresse des Servers auf. Mit systemd-resolved fragt HeimVPN dessen Quelle direkt, denn
-// Anfragen von systemd-resolved am Tunnel vorbei hält die Notsperre auf.
-func bootstrapDNS() engine.M {
-	if runtime.GOOS == "linux" && strings.Contains(readFile("/etc/resolv.conf"), "127.0.0.53") {
-		for line := range strings.Lines(readFile("/run/systemd/resolve/resolv.conf")) {
-			if fields := strings.Fields(line); len(fields) == 2 && fields[0] == "nameserver" {
-				return engine.M{"type": "udp", "tag": "vor-ort", "server": fields[1]}
-			}
-		}
-	}
-	return engine.M{"type": "local", "tag": "vor-ort", "prefer_go": true}
-}
-
-func readFile(path string) string {
-	raw, _ := os.ReadFile(path)
-	return string(raw)
 }
 
 // hasIPv6 meldet, ob das System IPv6 kennt. Ist es abgeschaltet, lehnt es auch die Adresse des Adapters ab.
@@ -255,6 +239,10 @@ func (t *tunnel) Keep(paths ...string) {
 		}
 	}
 }
+
+func (t *tunnel) Fresh(path string) { t.clients[path].CloseIdleConnections() }
+
+func (t *tunnel) Reset(ctx context.Context) { t.box.Network().ResetNetwork(ctx) }
 
 func (t *tunnel) Received() int64 { return t.received.Load() }
 

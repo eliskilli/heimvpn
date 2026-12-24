@@ -155,7 +155,7 @@ gh attestation verify HeimVPN.exe --repo eliskilli/heimvpn
 ```
 
 `test/netns.sh` baut ein Netz mit einem drosselnden Anbieter nach und prüft Tarnung, Tempo, Wechsel und Lecks.
-`test/angriff.sh` greift HeimVPN in demselben Netz an.
+`test/angriff.sh` greift HeimVPN in demselben Netz an, `test/ausfall.sh` prüft Ausfälle und Netzwechsel.
 Den Aufbau beschreibt [docs/design.md](docs/design.md).
 
 ## Lizenz

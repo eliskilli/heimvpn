@@ -21,6 +21,8 @@ Bei jeder Änderung laufen auf GitHub:
   gefälschter Server, falsche Zugangsdaten, Anklopfen über HTTP/3, falsche Route, Absturz. Zu den wichtigen Prüfungen
   gibt es eine Gegenprobe, die zeigt, dass der Test ein Leck auch sehen würde.
 - `test/netns.sh`: Tarnung, Tempo, Wegwechsel und Lecks in einem gedrosselten Netz.
+- `test/ausfall.sh`: Netz sperrt neue Verbindungen, Namensserver fällt aus, Server bekommt eine neue Adresse oder stürzt
+  ab, WLAN-Wechsel mit systemd-resolved.
 - `test/windows.ps1`: Verbinden, falsche Route, Absturz und das App-Fenster auf echtem Windows Server.
 - Der Serverdienst mit echtem systemd, auf PC und ARM: Rechte, Gerät hinzufügen und sperren, neue Version, und die
   Rückkehr zur alten, falls die neue nicht startet.
