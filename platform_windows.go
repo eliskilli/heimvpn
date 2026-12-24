@@ -31,6 +31,10 @@ var (
 	detached bool
 )
 
+// Bibliotheken kommen nur aus dem Windows-Ordner. Sonst liefe eine untergeschobene DLL aus dem Download-Ordner mit
+// Administratorrechten mit.
+func init() { windows.SetDefaultDllDirectories(windows.LOAD_LIBRARY_SEARCH_SYSTEM32) }
+
 func elevated() bool { return windows.GetCurrentProcessToken().IsElevated() }
 
 // openBrowser geht über explorer.exe, damit der Browser ohne Administratorrechte startet.
