@@ -42,7 +42,7 @@ Auf dem Server zuhause:
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
-	if err := run(ctx, os.Args[1:]); err != nil {
+	if err := run(ctx, os.Args[1:]); err != nil && !errors.Is(err, flag.ErrHelp) {
 		report(err)
 		os.Exit(1)
 	}
@@ -63,7 +63,11 @@ func run(ctx context.Context, args []string) error {
 			return err
 		}
 		defer release()
-		return guard.Unlock()
+		if err := guard.Unlock(); err != nil {
+			return err
+		}
+		fmt.Println("Das Internet ist wieder frei, ohne VPN.")
+		return nil
 	case "server":
 		return serverCommand(ctx, args[1:])
 	case "help", "-h", "--help":
@@ -82,7 +86,6 @@ func begin() (release func(), err error) {
 }
 
 func openUI(ctx context.Context) (err error) {
-	detachConsole()
 	release, err := begin()
 	if err != nil {
 		if errors.Is(err, guard.ErrRunning) && focusWindow() {
@@ -91,6 +94,7 @@ func openUI(ctx context.Context) (err error) {
 		return err
 	}
 	defer release()
+	detachConsole() // erst jetzt, sonst leert ein zweiter Start das Protokoll des laufenden
 	path, err := profile.Path()
 	if err != nil {
 		return err
@@ -114,24 +118,20 @@ func openUI(ctx context.Context) (err error) {
 	return nil
 }
 
-// access nimmt den Link vom Aufruf (und merkt ihn sich) oder das gespeicherte Profil.
+// access nimmt den Link vom Aufruf oder das gespeicherte Profil.
 func access(args []string) (*profile.Profile, error) {
-	path, err := profile.Path()
-	if err != nil {
-		return nil, err
-	}
 	if len(args) == 0 {
+		path, err := profile.Path()
+		if err != nil {
+			return nil, err
+		}
 		p, err := profile.Load(path)
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, errors.New("es ist noch kein Zugang gespeichert, bitte den heimvpn://-Link angeben")
 		}
 		return p, err
 	}
-	p, err := profile.Parse(strings.Join(args, ""))
-	if err != nil {
-		return nil, err
-	}
-	return p, p.Save(path)
+	return profile.Parse(strings.Join(args, ""))
 }
 
 func label(path string) string {
@@ -176,6 +176,15 @@ func connect(ctx context.Context, args []string) (err error) {
 	if err != nil {
 		return err
 	}
+	if len(args) > 0 { // beim nächsten Mal geht es ohne Link
+		path, err := profile.Path()
+		if err != nil {
+			return err
+		}
+		if err := p.Save(path); err != nil {
+			return err
+		}
+	}
 	session, err := client.Connect(p)
 	if err != nil {
 		return err
@@ -216,6 +225,8 @@ func serverCommand(ctx context.Context, args []string) error {
 	state, err := server.LoadState(*statePath)
 	if errors.Is(err, os.ErrNotExist) {
 		return errors.New("der Server ist noch nicht eingerichtet: sudo heimvpn server setup")
+	} else if errors.Is(err, os.ErrPermission) {
+		return errors.New("bitte mit sudo starten")
 	} else if err != nil {
 		return err
 	}

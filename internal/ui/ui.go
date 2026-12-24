@@ -111,6 +111,7 @@ func (a *App) Handler(token string) http.Handler {
 		a.blocked = err != nil
 		return err
 	})
+	post("dismiss", func(*http.Request) error { return nil }) // blendet die letzte Fehlermeldung aus
 	post("measure", func(*http.Request) error {
 		if a.session != nil {
 			a.session.Remeasure()

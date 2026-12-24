@@ -22,6 +22,11 @@ Du brauchst einen Linux-Server mit systemd (PC: `heimvpn-linux-amd64`, Raspberry
 und eine Adresse, unter der dein Heimnetz erreichbar ist. Bei wechselnder IP ist das ein DynDNS-Name, bei einer
 FritzBox zum Beispiel über MyFRITZ!.
 
+Auf dem Server herunterladen und einrichten (auf dem Raspberry Pi überall `arm64` statt `amd64`):
+
+```bash
+curl -fLO https://github.com/eliskilli/heimvpn/releases/latest/download/heimvpn-linux-amd64
+```
 ```bash
 chmod +x heimvpn-linux-amd64
 ```
@@ -30,7 +35,8 @@ sudo ./heimvpn-linux-amd64 server setup
 ```
 
 Das Programm fragt drei Dinge ab, richtet den Dienst ein und zeigt zwei **Portfreigaben** (TCP und UDP 443), die du
-im Router anlegst. Am Ende steht dein Zugangslink `heimvpn://…`. Behandle ihn wie ein Passwort.
+im Router anlegst. Am Ende steht dein Zugangslink `heimvpn://…`. Behandle ihn wie ein Passwort. Noch einmal zeigt ihn
+`sudo heimvpn server link laptop`.
 
 Ist Port 443 schon belegt, hilft `--listen 8443`. Im Router leitest du dann 443 auf 8443 weiter.
 
@@ -42,8 +48,13 @@ Nimm einen DynDNS-Namen mit IPv6-Adresse, falls das fremde Netz IPv6 kann, oder 
 **Windows:** ProtonVPN beenden, `HeimVPN.exe` starten und die Administrator-Abfrage bestätigen. Link einfügen,
 speichern, **Verbinden**. Das Schild zeigt beide Wege mit ihrem Tempo: Blau heißt verbunden, Gelb heißt, HeimVPN sucht
 einen neuen Weg, Rot-Weiß heißt gesperrt. Schließt du das Fenster, wird getrennt.
-Windows warnt beim ersten Start vor einem unbekannten Herausgeber, weil die Datei nicht signiert ist.
-Fehlt auf einem älteren Windows 10 die Komponente WebView2, öffnet sich die Oberfläche im Browser.
+Windows warnt beim ersten Start vor einem unbekannten Herausgeber, weil die Datei nicht signiert ist. Meldet es „Der
+Computer wurde durch Windows geschützt“, geht es über *Weitere Informationen* und *Trotzdem ausführen* weiter.
+Fehlt auf einem älteren Windows 10 die Komponente WebView2, öffnet sich die Oberfläche im Browser. Dann trennt nicht der
+Browser, sondern das schwarze Fenster. Lass es offen.
+
+**Teste vor der Reise:** Verbinde den Laptop mit dem Hotspot deines Handys statt mit dem WLAN zuhause und drücke
+*Verbinden*. Unterwegs kannst du am Router nichts mehr ändern.
 
 **Linux** (braucht das Paket `nftables`):
 ```bash
@@ -101,9 +112,10 @@ sudo ./heimvpn-linux-amd64 server update
 |---|---|
 | Beide Wege „keine Antwort“ | Portfreigabe fehlt, falsche Adresse oder DS-Lite |
 | Nur HTTP/3 geht nicht | Netz sperrt UDP oder die UDP-Freigabe fehlt. HTTPS reicht. |
-| „Internet gesperrt“ | HeimVPN wurde nicht normal beendet. Neu verbinden oder „Internet ohne VPN freigeben“ drücken. Unter Linux: `sudo heimvpn unlock` |
+| „Internet gesperrt“ | HeimVPN wurde nicht normal beendet. Neu verbinden oder „Internet ohne VPN freigeben“ drücken. Ohne Fenster geht das mit `HeimVPN.exe unlock` oder `sudo ./heimvpn-linux-amd64 unlock`. |
 | Anmeldeseite im Hotel oder Zug erscheint nicht | Erst trennen, dort anmelden, dann verbinden |
 | Drucker oder NAS im fremden Netz weg | Gewollt: Solange du verbunden bist, geht nur Verkehr durch den Tunnel. |
+| Dein Windows-PC ist per Freigabe oder Remotedesktop aus dem fremden Netz nicht mehr erreichbar | Ebenfalls gewollt, solange du verbunden bist. |
 | Beide Wege gleich langsam | Meist der Upload zuhause, die Obergrenze für alles. Sonst drosselt das Netz auch normales HTTPS. |
 
 Protokoll des Servers:
@@ -132,8 +144,13 @@ go build -o /tmp/web ./test/web && sudo test/netns.sh dist/heimvpn-linux-amd64 /
 go build -tags with_quic -ldflags=-checklinkname=0 -o /tmp/probe ./test/probe && sudo test/angriff.sh dist/heimvpn-linux-amd64 /tmp/web /tmp/probe
 ```
 
-**Neues Release:** auf GitHub unter *Actions → Release → Run workflow* die Version eingeben. GitHub baut und
-veröffentlicht dann alles selbst.
+Mit Go 1.27.5 entstehen dabei Byte für Byte dieselben Dateien wie im Release.
+
+**Neues Release:** auf GitHub unter *Actions → Release → Run workflow* die Version eingeben. GitHub baut die Dateien,
+lässt alle Tests damit laufen und veröffentlicht sie nur, wenn alles besteht. Woher eine Datei stammt, zeigt:
+```bash
+gh attestation verify HeimVPN.exe --repo eliskilli/heimvpn
+```
 
 `test/netns.sh` baut ein Netz mit einem drosselnden Anbieter nach und prüft Tarnung, Tempo, Wechsel und Lecks.
 `test/angriff.sh` greift HeimVPN in demselben Netz an.

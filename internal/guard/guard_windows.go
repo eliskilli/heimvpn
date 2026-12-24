@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net"
 	"os"
+	"syscall"
 	"unsafe"
 
 	"github.com/tailscale/wf"
@@ -35,37 +36,31 @@ func change(apply func(*wf.Session) error) error {
 	return tx.Commit()
 }
 
+// ruleID vergibt feste Kennungen. So lassen sich die eigenen Regeln löschen, ohne alle Regeln des Systems zu lesen:
+// Darunter können welche von anderen Programmen sein, mit denen die Bibliothek nichts anfangen kann.
+func ruleID(n int) wf.RuleID {
+	return wf.RuleID{Data1: 0x6865696d, Data2: 0x7670, Data3: 0x4e02, Data4: [8]byte{0x9a, 0x51, 0x0c, 0x77, 0x31, 0xd2, 0x4b, byte(n)}}
+}
+
+const maxRules = 64
+
 func clear(s *wf.Session) error {
-	rules, err := s.Rules()
-	if err != nil {
-		return err
-	}
-	for _, r := range rules {
-		if r.Sublayer == sublayer {
-			if err := s.DeleteRule(r.ID); err != nil {
-				return err
-			}
+	present := func(err error) error { // was es nicht gibt, muss nicht gelöscht werden
+		const filterNotFound, providerNotFound, sublayerNotFound = syscall.Errno(0x80320003), syscall.Errno(0x80320005), syscall.Errno(0x80320007)
+		if err == filterNotFound || err == providerNotFound || err == sublayerNotFound {
+			return nil
 		}
-	}
-	layers, err := s.Sublayers(provider)
-	if err != nil {
 		return err
 	}
-	for _, l := range layers {
-		if err := s.DeleteSublayer(l.ID); err != nil {
+	for n := range maxRules {
+		if err := present(s.DeleteRule(ruleID(n))); err != nil {
 			return err
 		}
 	}
-	providers, err := s.Providers()
-	if err != nil {
+	if err := present(s.DeleteSublayer(sublayer)); err != nil {
 		return err
 	}
-	for _, p := range providers {
-		if p.ID == provider {
-			return s.DeleteProvider(p.ID)
-		}
-	}
-	return nil
+	return present(s.DeleteProvider(provider))
 }
 
 // adapterID ist die Kennung des Tunnel-Adapters, sobald es ihn gibt.
@@ -108,7 +103,7 @@ func Lock() error {
 		"DHCPv6": {udp, is(wf.FieldIPLocalPort, uint16(546)), is(wf.FieldIPRemotePort, uint16(547))},
 	}
 	// Nachbarsuche von IPv6. Der ICMP-Typ steht bei Windows im Feld für den lokalen Port.
-	for name, kind := range map[string]uint16{"Router-Anfrage": 133, "Nachbar-Anfrage": 135, "Nachbar-Antwort": 136} {
+	for name, kind := range map[string]uint16{"Router-Anfrage": 133, "Router-Antwort": 134, "Nachbar-Anfrage": 135, "Nachbar-Antwort": 136} {
 		only6[name] = []*wf.Match{is(wf.FieldIPProtocol, wf.IPProtoICMPV6), is(wf.FieldIPLocalPort, kind)}
 	}
 
@@ -122,17 +117,21 @@ func Lock() error {
 		if err := s.AddSublayer(&wf.Sublayer{ID: sublayer, Name: "HeimVPN Notsperre", Provider: provider, Weight: 0xffff}); err != nil {
 			return err
 		}
+		count := 0
 		add := func(layer wf.LayerID, name string, weight uint64, action wf.Action, conditions []*wf.Match) error {
-			id, err := windows.GenerateGUID()
-			if err != nil {
-				return err
+			if count++; count > maxRules {
+				return errors.New("zu viele Regeln")
 			}
 			return s.AddRule(&wf.Rule{
-				ID: wf.RuleID(id), Name: "HeimVPN: " + name, Provider: provider, Sublayer: sublayer,
+				ID: ruleID(count - 1), Name: "HeimVPN: " + name, Provider: provider, Sublayer: sublayer,
 				Layer: layer, Weight: weight, Action: action, Conditions: conditions,
 			})
 		}
-		for layer, extra := range map[wf.LayerID]map[string][]*wf.Match{wf.LayerALEAuthConnectV4: only4, wf.LayerALEAuthConnectV6: only6} {
+		// Verbindungen in beide Richtungen. Sonst liefen Antworten auf Zugriffe aus dem fremden Netz am Tunnel vorbei.
+		for layer, extra := range map[wf.LayerID]map[string][]*wf.Match{
+			wf.LayerALEAuthConnectV4: only4, wf.LayerALEAuthRecvAcceptV4: only4,
+			wf.LayerALEAuthConnectV6: only6, wf.LayerALEAuthRecvAcceptV6: only6,
+		} {
 			for _, group := range []map[string][]*wf.Match{permits, extra} {
 				for name, conditions := range group {
 					if err := add(layer, name, 10, wf.ActionPermit, conditions); err != nil {

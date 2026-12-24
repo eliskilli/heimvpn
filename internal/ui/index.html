@@ -65,12 +65,15 @@
   .fehler { padding: 12px 14px; border-left: 5px solid var(--fehler); background: var(--feld); overflow-wrap: anywhere; }
   dl { display: grid; border-top: 1px solid var(--linie); }
   dl div { display: grid; grid-template-columns: 132px 1fr; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--linie); }
-  dt { color: var(--leise); } dd { overflow-wrap: anywhere; }
+  dt { color: var(--leise); overflow-wrap: anywhere; } dd { overflow-wrap: anywhere; }
   .neben { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
   form { display: grid; gap: 10px; }
   label { font-weight: 600; }
   textarea { width: 100%; min-height: 104px; padding: 10px; font: 13px/1.4 Consolas, ui-monospace, monospace; border-radius: 8px; border: 2px solid var(--leise); background: var(--feld); color: var(--schrift); resize: vertical; }
+  textarea::placeholder { color: var(--leise); opacity: 1; }
   @media (max-width: 380px) { .karte { grid-template-columns: 1fr 96px 1fr; } .karte svg { width: 96px; } .ziel { font-size: 29px; } dl div { grid-template-columns: 1fr; gap: 0; } }
+  @media (max-width: 300px) { .karte { grid-template-columns: 1fr 1fr; gap: 12px; } .karte svg { display: none; } .sperre { width: auto; } }
+  @media (forced-colors: active) { .schild, .schild * { forced-color-adjust: none; } } /* Schildfarben tragen die Bedeutung */
   @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
 </style>
 <body data-state="getrennt">
@@ -121,16 +124,16 @@ const number = n => n.toLocaleString("de-DE", { maximumFractionDigits: n < 10 ? 
 const make = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text, className: cls || "" });
 const sentence = s => s.charAt(0).toUpperCase() + s.slice(1);
 const shorten = s => s.length > 60 ? s.slice(0, 57) + "…" : s;
-let editing = false, busy = "", last = null, failed = 0, shown = "";
+let editing = false, busy = "", last = null, failed = 0, shown = "", listed = "", refocus = "";
 
 const texts = {
   getrennt: ["Getrennt", () => "Dein Internet läuft gerade ohne VPN."],
   misst: ["Wege werden gemessen", () => "Das dauert etwa 10 Sekunden. Der schnellere Weg gewinnt."],
   verbunden: ["Verbunden", s => `Dein Internet läuft über ${names[s.active]} nach Hause.`],
-  sucht: ["Umleitung wird gesucht", () => "Gerade geht kein Weg. Dein Internet bleibt gesperrt, bis wieder einer frei ist."],
+  sucht: ["Umleitung wird gesucht", () => "Gerade geht kein Weg. Dein Internet bleibt zu, bis wieder einer frei ist. Im Hotel oder Zug: erst trennen, im WLAN anmelden, dann neu verbinden."],
   gesperrt: ["Internet gesperrt", () => "HeimVPN wurde zuletzt nicht normal beendet. Damit nichts ungeschützt hinausgeht, ist das Internet zu."],
-  leer: ["Zugang einrichten", () => "Dein Server zeigt den Link, wenn du dort ein Gerät anlegst."],
-  ende: ["HeimVPN ist beendet", () => "Starte das Programm neu. Dieses Fenster kannst du schließen."],
+  leer: ["Zugang einrichten", () => "Den Link zeigt dein Server mit: sudo heimvpn server link NAME"],
+  ende: ["HeimVPN ist beendet", () => "Dieses Fenster kannst du schließen. Geht dein Internet nicht, hält es die Notsperre zu: Starte HeimVPN neu, dann kannst du es freigeben."],
 };
 
 function lane(path, result, s) {
@@ -148,19 +151,18 @@ function lane(path, result, s) {
 }
 
 function facts(s, results) {
-  const rows = [
-    ["Das Netz hier sieht", `den Namen ${s.cover} und die Adresse deines Servers`],
-    ["Verschlüsselung", "TLS 1.3, Schlüssel des Servers geprüft"],
-    ["Notsperre", "an, auch wenn HeimVPN abstürzt"],
-    ["Namensauflösung", "läuft über Zuhause"],
-  ];
+  const isName = /[a-z]/i.test(s.host) && !s.host.includes(":");
+  const rows = [["Das Netz hier sieht", `${isName ? `die Namen ${s.cover} und ${shorten(s.host)}` : `den Namen ${s.cover}`} und die Adresse deines Servers`]];
+  if (s.state === "verbunden") rows.push(["Verschlüsselung", "TLS 1.3, Schlüssel des Servers geprüft"], ["Namensauflösung", "läuft über Zuhause"]);
+  rows.push(["Notsperre", "an, auch wenn HeimVPN abstürzt"]);
   for (const r of results) if (!r.ok) rows.push([`${names[r.path]} geht nicht`, sentence(r.error)]);
-  if (s.state !== "verbunden") rows.splice(1, 1); // erst nach dem Verbinden bewiesen
-  return rows.map(([name, value]) => { const row = document.createElement("div"); row.append(make("dt", name), make("dd", value)); return row; });
+  if (listed === (listed = JSON.stringify(rows))) return; // sonst verschwindet markierter Text jede Sekunde
+  $("facts").replaceChildren(...rows.map(([name, value]) => { const row = document.createElement("div"); row.append(make("dt", name), make("dd", value)); return row; }));
 }
 
 function show(s) {
   const has = !!s.host, form = !has || editing, on = ["misst", "verbunden", "sucht"].includes(s.state), blocked = s.state === "gesperrt";
+  const focused = document.activeElement;
   document.body.dataset.state = s.state;
   const key = form && s.state === "getrennt" ? "leer" : s.state, [title, detail] = texts[key];
   if (shown !== key + s.active) { $("title").textContent = title; $("detail").textContent = detail(s); shown = key + s.active; }
@@ -171,29 +173,35 @@ function show(s) {
   const results = on ? s.results || [] : [];
   for (const path in names) lane(path, results.find(r => r.path === path), s);
 
-  const now = Date.now(); let moving = false;
   $("speed").hidden = s.state !== "verbunden";
-  if (on && last && last.since === s.since && now > last.at) {
-    const rate = (a, b) => Math.max(0, a - b) * 8 / 1000 / (now - last.at);
-    const down = rate(s.received, last.received), up = rate(s.sent, last.sent);
+  if (!s.at) { // frisch vom Programm, nicht nur neu gezeichnet
+    const now = Date.now(), known = on && last && last.since === s.since && now > last.at;
+    const rate = key => known ? Math.max(0, s[key] - last[key]) * 8 / 1000 / (now - last.at) : 0;
+    const down = rate("received"), up = rate("sent");
     $("down").textContent = `${number(down)} Mbit/s`; $("up").textContent = `${number(up)} Mbit/s`;
-    moving = down + up > 0.05;
-  } else { $("down").textContent = $("up").textContent = "0 Mbit/s"; }
-  last = { ...s, at: now };
-  document.body.classList.toggle("fluss", moving);
+    document.body.classList.toggle("fluss", down + up > 0.05);
+    last = { ...s, at: now };
+  }
 
-  $("error").hidden = !s.error; $("error").textContent = sentence(s.error || "");
+  const error = sentence(s.error || "");
+  $("error").hidden = !error;
+  if ($("error").textContent !== error) $("error").textContent = error; // sonst liest ein Screenreader sie jede Sekunde vor
   $("actions").hidden = form && !blocked;
   $("toggle").hidden = !has; $("toggle").disabled = !!busy;
   $("toggle").textContent = busy === "connect" ? "Verbinde …" : busy === "disconnect" ? "Trenne …" : on ? "Trennen" : "Verbinden";
   $("toggle").className = on ? "umriss" : "";
   $("unlock").hidden = !blocked; $("unlock").disabled = !!busy;
   $("hint").hidden = !on;
-  $("facts").hidden = !on; $("facts").replaceChildren(...(on ? facts(s, results) : []));
+  $("facts").hidden = !on; if (on) facts(s, results);
   $("setup").hidden = !form || on; $("cancel").hidden = !has;
   $("more").hidden = form;
   $("measure").hidden = !on; $("measure").disabled = !!busy || s.state !== "verbunden";
   $("change").hidden = on || blocked;
+
+  // Verschwindet der gedrückte Knopf, geht die Tastatur zum nächsten sinnvollen Element.
+  const usable = e => e.offsetParent && !e.disabled;
+  if (focused.id && !usable(focused)) refocus = focused.id;
+  if (refocus && !busy) { [$(refocus), $("toggle"), $("link")].find(usable)?.focus(); refocus = ""; }
 }
 
 function ended() {
@@ -220,7 +228,7 @@ $("toggle").onclick = () => call(["getrennt", "gesperrt"].includes(document.body
 $("unlock").onclick = () => call("unlock");
 $("measure").onclick = () => call("measure");
 $("change").onclick = () => edit(true);
-$("cancel").onclick = () => edit(false);
+$("cancel").onclick = () => { edit(false); call("dismiss"); };
 $("setup").onsubmit = async event => {
   event.preventDefault();
   const s = await call("profile", new URLSearchParams(new FormData(event.target)));

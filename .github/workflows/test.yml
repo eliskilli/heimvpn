@@ -86,7 +86,7 @@ jobs:
           path: dist
       - run: go build -o web.exe ./test/web
       - run: test\windows.ps1 dist\HeimVPN.exe web.exe
-        timeout-minutes: 6
+        timeout-minutes: 9
 
   testserver:
     name: testserver.sh mit echtem systemd (${{ matrix.datei }})

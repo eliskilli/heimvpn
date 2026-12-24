@@ -28,7 +28,8 @@ var (
 	dwmapi   = windows.NewLazySystemDLL("dwmapi.dll")
 
 	// Ohne Konsole landen Meldungen in einem Hinweisfenster und im Protokoll.
-	detached bool
+	detached  bool
+	oldOutput = []*os.File{os.Stdout, os.Stderr} // bleiben gemerkt, sonst schließt Go später ihre neu vergebenen Nummern
 )
 
 // Bibliotheken kommen nur aus dem Windows-Ordner. Sonst liefe eine untergeschobene DLL aus dem Download-Ordner mit

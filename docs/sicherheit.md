@@ -10,7 +10,7 @@
 | Das VPN fällt aus oder HeimVPN stürzt ab | Die Notsperre liegt in der Firewall des Betriebssystems und hält das Internet zu. |
 | Das WLAN legt eine Route am Tunnel vorbei (TunnelVision, CVE-2024-3661) | Die Notsperre lässt nur den Tunnel durch, egal was die Routen sagen. |
 | Namensauflösung verrät besuchte Seiten | Alle Anfragen laufen durch den Tunnel zu deinem Server. Einzige Ausnahme ist der Name deines Servers selbst. |
-| Jemand greift den Serverdienst an | Er läuft ohne Root-Rechte in einer systemd-Sandbox und darf nur Port 443 öffnen. |
+| Jemand greift den Serverdienst an | Er läuft ohne Root-Rechte in einer systemd-Sandbox. Sein einziges Sonderrecht ist, Ports unter 1024 zu öffnen. |
 | Eine Webseite greift auf die Oberfläche zu | Die Oberfläche hört nur auf 127.0.0.1, unter einer zufälligen Adresse, und lehnt fremde Herkunft ab. |
 
 ## Was geprüft wird
@@ -22,8 +22,11 @@ Bei jeder Änderung laufen auf GitHub:
   gibt es eine Gegenprobe, die zeigt, dass der Test ein Leck auch sehen würde.
 - `test/netns.sh`: Tarnung, Tempo, Wegwechsel und Lecks in einem gedrosselten Netz.
 - `test/windows.ps1`: Verbinden, falsche Route, Absturz und das App-Fenster auf echtem Windows Server.
-- Der Serverdienst mit echtem systemd: Rechte, Gerät hinzufügen und sperren, neue Version.
+- Der Serverdienst mit echtem systemd, auf PC und ARM: Rechte, Gerät hinzufügen und sperren, neue Version, und die
+  Rückkehr zur alten, falls die neue nicht startet.
 - `govulncheck` gegen bekannte Schwachstellen und zufällig verfälschte Zugangslinks.
+
+Ein Release enthält genau die Dateien, die diese Tests bestanden haben.
 
 Das sind eigene Tests. Eine Prüfung durch unabhängige Fachleute hat HeimVPN nicht.
 
@@ -39,7 +42,8 @@ Das sind eigene Tests. Eine Prüfung durch unabhängige Fachleute hat HeimVPN ni
   Unverschlüsselte und die Namensauflösung verschlüsselt der Tunnel selbst.
 - **WSL2 und virtuelle Maschinen unter Windows** gehen nach einem Absturz möglicherweise an der Notsperre vorbei. Das ist
   nicht geprüft. Unter Linux gilt die Sperre auch für Container.
-- **Ein Neustart löst die Notsperre.** Vor dem ersten „Verbinden“ schützt HeimVPN nichts.
+- **Ein Neustart löst die Notsperre.** Unter Windows heißt das *Neu starten*, denn mit „Schnellstart“ übersteht sie das
+  Herunterfahren. Vor dem ersten „Verbinden“ schützt HeimVPN nichts.
 - **Schadprogramme mit Administratorrechten** auf deinem Gerät können jede dieser Sperren aufheben.
 
 ## Lücke gefunden?

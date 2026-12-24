@@ -42,6 +42,17 @@ function Photo($app, $name) { # Bildschirmfoto ins Protokoll, damit man das Fens
   Write-Host '::endgroup::'
 }
 function Wait-Adapter { foreach ($i in 1..40) { if ((Get-NetAdapter -Name heimvpn -ErrorAction SilentlyContinue).Status -eq 'Up') { Start-Sleep 14; return 'Up' }; Start-Sleep -Milliseconds 500 } }
+# Schreibt mit, was über die Netzwerkkarten an 1.1.1.1 geht. Der Tunnel zählt nicht.
+function Capture($cards, $action) {
+  pktmon filter remove | Out-Null; pktmon filter add -i 1.1.1.1 | Out-Null
+  pktmon start --capture --comp $cards --pkt-size 128 --file-name "$dir\netz.etl" | Out-Null
+  & $action | Out-Null; Start-Sleep 1
+  pktmon stop | Out-Null; pktmon etl2txt "$dir\netz.etl" --out "$dir\netz.txt" | Out-Null
+  @(Select-String -Path "$dir\netz.txt" -Pattern '1\.1\.1\.1').Count
+}
+# Ein Container ist aus Sicht von Windows ein fremder Rechner in einem eigenen Netz.
+$image = 'mcr.microsoft.com/windows/nanoserver:ltsc2025'
+function From-Container($url) { $r = docker run --rm $image curl.exe -s -m 6 -o NUL -w '%{http_code}' $url 2>$null; if ("$r" -match '^[1-5]\d\d$') { 'offen' } else { 'gesperrt' } }
 function Fetch($url) { $r = curl.exe -s -m 8 $url; "$r" }
 
 $route = Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
@@ -69,10 +80,16 @@ try {
 
   Write-Host '1. Vorher'
   Check 'Internet geht direkt' (Reach 'http://1.1.1.1/') 'offen'
+  $cards = @(pktmon list | Select-String '^\s*(\d+)\s+[0-9A-F]{2}-' | ForEach-Object { $_.Matches[0].Groups[1].Value })
+  Write-Host "  Netzwerkkarten für den Mitschnitt: $cards"
+  Check 'Gegenprobe: Mitschnitt sieht direkten Verkehr' ((Capture $cards { Reach 'http://1.1.1.1/' }) -gt 0) 'True'
   Check 'Tunneladresse ist ohne VPN nicht erreichbar' (Fetch 'http://10.255.77.1:8080/') ''
 
   Check 'Gegenprobe: Name des Servers ist bekannt' (Resolve-DnsName $name -Type A -DnsOnly -ErrorAction SilentlyContinue | Select-Object -First 1).IPAddress $lan
   Clear-DnsClientCache
+  docker pull -q $image 2>&1 | Out-Null
+  Check 'Gegenprobe: ein anderer Rechner erreicht diesen' (From-Container "http://${lan}:8080/") 'offen'
+  Check 'Gegenprobe: ein Container erreicht das Internet' (From-Container 'http://1.1.1.1/') 'offen'
 
   Write-Host '2. Verbinden'
   $client = Start-Process $Exe -PassThru -NoNewWindow -ArgumentList 'connect', $link -RedirectStandardOutput "$dir\client.out" -RedirectStandardError "$dir\client.log"
@@ -92,12 +109,20 @@ try {
   Write-Host '4. Falsche Route aus dem fremden WLAN (TunnelVision)'
   route.exe add 1.1.1.1 mask 255.255.255.255 $route.NextHop | Out-Null
   Check 'Umweg am Tunnel vorbei ist gesperrt' (Reach 'http://1.1.1.1/') 'gesperrt'
+  # Ein Programm, das seine Verbindung an die Tunneladresse bindet, und eine Verbindung, die schon vor der Route bestand
+  $way = (Find-NetRoute -RemoteIPAddress 1.1.1.1 -LocalIPAddress 10.255.78.1 -ErrorAction SilentlyContinue | Select-Object -First 1).InterfaceAlias
+  Write-Host "  Windows schickt Pakete der Tunneladresse über: $way"
+  $leak = Capture $cards { curl.exe -s -m 4 -o NUL --interface 10.255.78.1 http://1.1.1.1/ }
+  if ($leak) { Get-Content "$dir\netz.txt" | Select-String '1\.1\.1\.1' | Select-Object -First 6 | Write-Host }
+  Check 'auch mit Absender aus dem Tunnel geht nichts vorbei' $leak 0
 
   Write-Host '5. Absturz'
   Stop-Process $client -Force; Start-Sleep 3
   Check 'Adapter ist weg' (Get-NetAdapter -Name heimvpn -ErrorAction SilentlyContinue).Status ''
   Check 'Internet bleibt gesperrt' (Reach 'http://1.1.1.1/') 'gesperrt'
   Check 'Namensauflösung bleibt gesperrt' ([bool](Resolve-DnsName github.com -Type A -DnsOnly -QuickTimeout -ErrorAction SilentlyContinue)) 'False'
+  Check 'andere Rechner im Netz kommen nicht herein' (From-Container "http://${lan}:8080/") 'gesperrt'
+  Write-Host "  Container ins Internet: $(From-Container 'http://1.1.1.1/')"
   & $Exe unlock
   Check 'Sperre lässt sich aufheben' (Reach 'http://1.1.1.1/') 'offen'
 

@@ -150,7 +150,12 @@ func (m *monitor) run(ctx context.Context) {
 	nextCheck := time.Now().Add(m.t.check)
 	// remeasure wählt neu und wiederholt das, bis wieder ein Weg geht.
 	remeasure := func(state State, current string) {
-		m.set(func() { m.state, m.active = state, current })
+		m.set(func() {
+			m.state, m.active = state, current
+			if state == Reconnecting {
+				m.results = nil // die alten Werte gelten nicht mehr
+			}
+		})
 		for !m.measure(ctx, current) {
 			m.set(func() { m.state, m.active = Reconnecting, "" })
 			current = ""
