@@ -102,7 +102,10 @@ try {
   Check 'Sperre lässt sich aufheben' (Reach 'http://1.1.1.1/') 'offen'
 
   Write-Host '6. Fenster der App'
+  # Eine fremde DLL neben dem Programm darf nicht geladen werden, sie hätte sonst Administratorrechte.
+  $planted = Join-Path (Split-Path $Exe) 'WebView2Loader.dll'; Copy-Item "$env:SystemRoot\System32\version.dll" $planted
   $app = Open-App; Photo $app 'getrennt'
+  Check 'fremde DLL neben dem Programm bleibt draußen' (@($app.Modules | Where-Object { $_.FileName -eq $planted }).Count) 0
   Check 'Fenster ist offen' $app.MainWindowTitle 'HeimVPN'
   $second = Start-Process $Exe -PassThru; $second.Handle | Out-Null; $started += $second
   Check 'zweiter Start öffnet kein zweites HeimVPN' ($second.WaitForExit(8000) -and $second.ExitCode -eq 0) 'True'

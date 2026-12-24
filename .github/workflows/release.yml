@@ -1,4 +1,4 @@
-# Baut alle Programme und veröffentlicht sie als Release.
+# Baut alle Programme, prüft genau diese Dateien mit allen Tests und veröffentlicht sie dann als Release.
 # Start nur von Hand: Actions -> Release -> Run workflow.
 name: Release
 
@@ -11,10 +11,10 @@ on:
         default: v0.2.0
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  version:
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ inputs.version }}
@@ -22,18 +22,36 @@ jobs:
     steps:
       - name: Version prüfen
         run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Releases entstehen nur aus dem Zweig main."; exit 1; }
           [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Die Version muss wie v0.1.0 aussehen."; exit 1; }
           if gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "::error::$VERSION gibt es schon. Bitte eine höhere Version eingeben."; exit 1
           fi
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+
+  test:
+    needs: version
+    uses: ./.github/workflows/test.yml
+
+  veroeffentlichen:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          go-version: 1.27.5
-      - name: Bauen
-        run: ./build.sh
-      - name: Testen
-        run: go test -tags with_gvisor,with_quic,with_utls,badlinkname,tfogo_checklinkname0 -ldflags=-checklinkname=0 ./internal/...
+          name: dateien
+          path: dist
+      - run: cd dist && sha256sum --check SHA256SUMS.txt
+      - name: Herkunft beglaubigen
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/*
       - name: Veröffentlichen
         run: |
           cat > notes.md <<'TEXT'
@@ -45,6 +63,6 @@ jobs:
 
           Server aktualisieren, Geräte und Links bleiben gültig: `sudo ./heimvpn-linux-amd64 server update`
 
-          Die Dateien sind nicht signiert, Windows warnt deshalb beim ersten Start. Prüfsummen stehen in `SHA256SUMS.txt`, Lizenzen in `LICENSE` und `LIZENZEN.txt`.
+          Die Dateien sind nicht signiert, Windows warnt deshalb beim ersten Start. Dass sie aus dem Quelltext hier entstanden sind, zeigt `gh attestation verify HeimVPN.exe --repo eliskilli/heimvpn`. Prüfsummen stehen in `SHA256SUMS.txt`, Lizenzen in `LICENSE` und `LIZENZEN.txt`.
           TEXT
-          gh release create "$VERSION" dist/* --target "$GITHUB_SHA" --title "HeimVPN ${VERSION#v}" --notes-file notes.md
+          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" dist/* --target "$GITHUB_SHA" --title "HeimVPN ${VERSION#v}" --notes-file notes.md

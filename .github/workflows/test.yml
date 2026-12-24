@@ -5,14 +5,34 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  workflow_call: # ein Release beginnt mit allen Tests
 
 permissions:
   contents: read
 
 env:
-  FLAGS: -tags=with_gvisor,with_quic,with_utls,badlinkname,tfogo_checklinkname0 -ldflags=-checklinkname=0
+  FLAGS: -tags=with_gvisor,with_quic,with_utls,badlinkname,tfogo_checklinkname0,with_external_windivert -ldflags=-checklinkname=0
 
 jobs:
+  dateien:
+    name: Dateien für ein Release bauen
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: 1.27.5
+          cache: false # nichts aus anderen Läufen übernehmen
+      - run: ./build.sh && cat dist/SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dateien
+          path: dist/
+          if-no-files-found: error
+
   linux:
     name: Linux im simulierten Drossel-Netz
     runs-on: ubuntu-latest
@@ -41,15 +61,16 @@ jobs:
           go-version: 1.27.5
       - run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
       - name: Linux
-        run: govulncheck -show verbose -tags with_gvisor,with_quic,with_utls,badlinkname,tfogo_checklinkname0 .
+        run: govulncheck -show verbose -tags with_gvisor,with_quic,with_utls,badlinkname,tfogo_checklinkname0,with_external_windivert .
       - name: Windows
         if: always()
-        run: GOOS=windows CGO_ENABLED=0 govulncheck -show verbose -tags with_gvisor,with_quic,with_utls,badlinkname,tfogo_checklinkname0 .
+        run: GOOS=windows CGO_ENABLED=0 govulncheck -show verbose -tags with_gvisor,with_quic,with_utls,badlinkname,tfogo_checklinkname0,with_external_windivert .
       - name: Kaputte Zugangslinks
         run: go test -run xxx -fuzz FuzzParse -fuzztime 60s ./internal/profile
 
   windows:
     name: Echtes Windows
+    needs: dateien
     runs-on: windows-latest
     timeout-minutes: 15
     env:
@@ -59,24 +80,32 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: 1.27.5
-      - run: go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --admin --manifest gui --product-name HeimVPN --file-description HeimVPN --icon winres/icon.png
-      - run: go build -tags "with_gvisor,with_quic,with_utls,badlinkname,tfogo_checklinkname0" -ldflags "-checklinkname=0" -o HeimVPN.exe .
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dateien
+          path: dist
       - run: go build -o web.exe ./test/web
-      - run: test\windows.ps1 HeimVPN.exe web.exe
+      - run: test\windows.ps1 dist\HeimVPN.exe web.exe
         timeout-minutes: 6
 
   testserver:
-    name: testserver.sh mit echtem systemd
-    runs-on: ubuntu-latest
+    name: testserver.sh mit echtem systemd (${{ matrix.datei }})
+    needs: dateien
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rechner: ubuntu-latest, datei: heimvpn-linux-amd64 }
+          - { rechner: ubuntu-24.04-arm, datei: heimvpn-linux-arm64 }
+    runs-on: ${{ matrix.rechner }}
     timeout-minutes: 10
-    env:
-      CGO_ENABLED: 0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          go-version: 1.27.5
-      - run: go build $FLAGS -o heimvpn-neu .
+          name: dateien
+          path: dist
+      - run: install -m 755 dist/${{ matrix.datei }} heimvpn-neu
       - name: Einrichten und beide Wege messen
         run: |
           sudo BINARY=./heimvpn-neu ./testserver.sh "$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')" >ausgabe.txt || { grep -v heimvpn:// ausgabe.txt; sudo journalctl -u heimvpn --no-pager | tail -20; exit 1; }
@@ -119,16 +148,16 @@ jobs:
 
   wechsel:
     name: Server vom letzten Release auf diese Version
+    needs: dateien
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      CGO_ENABLED: 0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          go-version: 1.27.5
-      - run: go build $FLAGS -o heimvpn-neu .
+          name: dateien
+          path: dist
+      - run: install -m 755 dist/heimvpn-linux-amd64 heimvpn-neu
       - name: Release einrichten, aktualisieren, mit altem Link verbinden
         run: |
           sudo ./testserver.sh "$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')" >ausgabe.txt
