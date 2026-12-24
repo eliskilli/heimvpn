@@ -98,8 +98,12 @@ chown systemd-resolve: /run/systemd/resolve
 dbus-daemon --config-file="$1/bus.conf" --nofork --nopidfile & sleep 0.5
 exec "$2"
 X
-  on $C unshare -m bash "$W/dienste.sh" "$W" "$RESOLVED" >"$W/resolved.log" 2>&1 & sleep 2.5
-  for p in $(ip netns pids $C); do [ "$(cat /proc/$p/comm)" = systemd-resolve ] && R=$p; done
+  on $C unshare -m bash "$W/dienste.sh" "$W" "$RESOLVED" >"$W/resolved.log" 2>&1 &
+  R=; for _ in $(seq 20); do
+    for p in $(ip netns pids $C); do [ "$(cat /proc/$p/comm 2>/dev/null)" = systemd-resolve ] && R=$p; done
+    [ "$R" ] && nsenter -t $R -m -n resolvectl status >/dev/null 2>&1 && break; sleep 0.5
+  done
+  [ "$R" ] || { bad "systemd-resolved startet nicht"; tail -20 "$W/resolved.log"; return; }
   inside() { nsenter -t $R -m -n "$@"; }
   inside resolvectl dns eth0 10.1.0.1; inside resolvectl domain eth0 '~.'; sleep 1.5
   check "Gegenprobe: systemd-resolved löst auf" "$(inside getent hosts zuhause.test | awk '{print $1}')" 10.2.0.2
