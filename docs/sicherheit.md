@@ -40,8 +40,8 @@ Das sind eigene Tests. Eine Prüfung durch unabhängige Fachleute hat HeimVPN ni
 - **Doppelte Verschlüsselung gibt es nicht immer.** Seiten mit TLS 1.3 sind schon verschlüsselt. Ihre Daten reicht die
   HTTPS-Tarnung nach dem Verbindungsaufbau unverändert weiter. Lesbar sind sie unterwegs trotzdem nicht. Alles
   Unverschlüsselte und die Namensauflösung verschlüsselt der Tunnel selbst.
-- **WSL2 und virtuelle Maschinen unter Windows** gehen nach einem Absturz möglicherweise an der Notsperre vorbei. Das ist
-  nicht geprüft. Unter Linux gilt die Sperre auch für Container.
+- **WSL2 und virtuelle Maschinen unter Windows** sind nicht geprüft und gehen möglicherweise an der Notsperre vorbei. Für
+  Container gilt sie, unter Linux und Windows.
 - **Ein Neustart löst die Notsperre.** Unter Windows heißt das *Neu starten*, denn mit „Schnellstart“ übersteht sie das
   Herunterfahren. Vor dem ersten „Verbinden“ schützt HeimVPN nichts.
 - **Schadprogramme mit Administratorrechten** auf deinem Gerät können jede dieser Sperren aufheben.
