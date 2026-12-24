@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -224,17 +225,22 @@ func onlyLocal(host string) bool {
 }
 
 func portFree(port uint16) error {
+	explain := func(protocol string, err error) error {
+		if errors.Is(err, syscall.EADDRINUSE) {
+			return fmt.Errorf("Port %d (%s) ist auf diesem Rechner schon belegt, z. B. durch einen Webserver. "+
+				"Mit --listen 8443 einen anderen Port wählen und im Router %d auf 8443 weiterleiten", port, protocol, port)
+		}
+		return fmt.Errorf("Port %d (%s) lässt sich nicht öffnen: %w", port, protocol, err)
+	}
 	address := fmt.Sprintf(":%d", port)
-	hint := "Port %d (%s) ist auf diesem Rechner schon belegt, z. B. durch einen Webserver. " +
-		"Mit --listen 8443 einen anderen Port wählen und im Router %d auf 8443 weiterleiten"
 	tcp, err := net.Listen("tcp", address)
 	if err != nil {
-		return fmt.Errorf(hint, port, "TCP", port)
+		return explain("TCP", err)
 	}
 	tcp.Close()
 	udp, err := net.ListenPacket("udp", address)
 	if err != nil {
-		return fmt.Errorf(hint, port, "UDP", port)
+		return explain("UDP", err)
 	}
 	udp.Close()
 	return nil
