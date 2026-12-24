@@ -131,7 +131,7 @@ jobs:
       - run: install -m 755 dist/${{ matrix.datei }} heimvpn-neu
       - name: Einrichten und beide Wege messen
         run: |
-          sudo BINARY=./heimvpn-neu ./testserver.sh "$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')" >ausgabe.txt || { grep -v heimvpn:// ausgabe.txt; sudo test/port443.sh; sudo journalctl -u heimvpn --no-pager | tail -20; exit 1; }
+          sudo BINARY=./heimvpn-neu ./testserver.sh "$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')" >ausgabe.txt || { sudo test/port443.sh; grep -v heimvpn:// ausgabe.txt; sudo journalctl -u heimvpn --no-pager | tail -20; exit 1; }
           grep -v heimvpn:// ausgabe.txt
           heimvpn test "$(grep '^heimvpn://' ausgabe.txt)" | tee messung.txt
           [ "$(grep -c Mbit/s messung.txt)" = 2 ] || { sudo journalctl -u heimvpn --no-pager | tail -20; exit 1; }
@@ -166,7 +166,7 @@ jobs:
       - name: testserver.sh macht nach einem Abbruch weiter
         run: |
           sudo rm /root/heimvpn-zugang.txt; sudo systemctl stop heimvpn
-          (umask 077; sudo BINARY=./heimvpn-neu ./testserver.sh >ausgabe2.txt) || { grep -v heimvpn:// ausgabe2.txt; exit 1; }
+          (umask 077; sudo BINARY=./heimvpn-neu ./testserver.sh >ausgabe2.txt) || { sudo journalctl -u heimvpn --no-pager | tail -20; grep -v heimvpn:// ausgabe2.txt; exit 1; }
           cmp <(grep '^heimvpn://' ausgabe.txt) <(grep '^heimvpn://' ausgabe2.txt)
           [ "$(heimvpn test "$(grep '^heimvpn://' ausgabe2.txt)" | grep -c Mbit/s)" = 2 ]
 

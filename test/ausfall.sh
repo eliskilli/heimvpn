@@ -89,12 +89,11 @@ if [ -x "$RESOLVED" ] && command -v dbus-daemon >/dev/null; then
 X
   # Eigenes /run, damit nichts auf den echten Dienst des Rechners trifft.
   cat >"$W/dienste.sh" <<'X'
-mount --make-rprivate /; mount -t tmpfs tmpfs /run; mkdir -p /run/dbus /run/systemd/resolve
+mount --make-rprivate /; mount -t tmpfs tmpfs /run; mkdir -p /run/dbus /run/systemd
 if ! id systemd-resolve >/dev/null 2>&1; then
   (cat /etc/passwd; echo 'systemd-resolve:x:992:992::/:/usr/sbin/nologin') >/run/passwd; (cat /etc/group; echo 'systemd-resolve:x:992:') >/run/group
   mount --bind /run/passwd /etc/passwd; mount --bind /run/group /etc/group
 fi
-chown systemd-resolve: /run/systemd/resolve
 dbus-daemon --config-file="$1/bus.conf" --nofork --nopidfile & sleep 0.5
 exec "$2"
 X
