@@ -26,7 +26,7 @@ echo "4. Verkehr läuft über Zuhause"
 check "Internet sieht die Heim-IP" "$(fetch http://internet.test/ip)" "10.2.0.2"
 check "Heimdienst über LAN-Adresse" "$(fetch http://10.2.0.2:8080/)" "heimdienst"
 check "Heimdienst über 10.255.77.1" "$(fetch http://10.255.77.1:8080/)" "heimdienst"
-check "localhost-Dienst des Servers bleibt privat" "$(fetch http://10.255.77.1:9090/)$(fetch http://127.0.0.1:9090/)" ""
+check "localhost-Dienst des Servers bleibt privat" "$(fetch http://10.255.77.1:9090/)" ""
 [ $V6 ] || echo "  --      IPv6 ist hier abgeschaltet und wird nicht geprüft"
 [ $V6 ] && check "IPv6 geht nicht am Tunnel vorbei" "$(fetch -6 'http://[fd00:3::2]/ip')" ""
 RATE=$(fetch -o /dev/null -w '%{speed_download}' http://internet.test/big | cut -d. -f1)

@@ -4,6 +4,7 @@ package profile
 
 import (
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,7 +36,6 @@ type Profile struct {
 
 	Password string `json:"pw"`
 	CertPin  string `json:"pin"` // SHA-256 des Server-Schlüssels, Base64
-	CertHash string `json:"crt"` // SHA-256 des Zertifikats, Hex (für fremde Apps)
 }
 
 func (p *Profile) Validate() error {
@@ -52,6 +52,9 @@ func (p *Profile) Validate() error {
 	}
 	if p.TCPPort == 0 || p.UDPPort == 0 {
 		return errors.New("Profil ist unvollständig: Port fehlt")
+	}
+	if id, err := hex.DecodeString(p.ShortID); err != nil || len(id) > 8 { // sing-box stürzt sonst ab
+		return errors.New("der Link ist beschädigt: Kurz-ID ist ungültig")
 	}
 	return nil
 }
@@ -88,23 +91,19 @@ func Parse(link string) (*Profile, error) {
 	return &p, nil
 }
 
-// AppLinks sind Links für fertige Handy-Apps, die dieselben Protokolle sprechen.
-func (p *Profile) AppLinks() []string {
+// AppLink ist der Zugang für fertige Handy-Apps. Es gibt ihn nur für den HTTPS-Weg: Dort steckt der Schlüssel des
+// Servers fest im Protokoll. Für HTTP/3 müsste der Link die Zertifikatsprüfung abschalten, und Apps wie Hiddify
+// übergehen den Fingerabdruck, der sie ersetzt. Jeder im fremden Netz könnte sich dann als Server ausgeben.
+func (p *Profile) AppLink() string {
 	tcp := url.Values{
 		"encryption": {"none"}, "flow": {"xtls-rprx-vision"}, "security": {"reality"}, "sni": {p.SNI},
 		"fp": {"chrome"}, "pbk": {p.PublicKey}, "sid": {p.ShortID}, "type": {"tcp"},
 	}
 	vless := url.URL{
 		Scheme: "vless", User: url.User(p.UUID), Host: net.JoinHostPort(p.Host, strconv.Itoa(int(p.TCPPort))),
-		RawQuery: tcp.Encode(), Fragment: "HeimVPN-HTTPS",
+		RawQuery: tcp.Encode(), Fragment: "HeimVPN",
 	}
-	// Fremde Apps prüfen das Zertifikat über pinSHA256, insecure schaltet nur die CA-Prüfung ab.
-	udp := url.Values{"sni": {p.SNI}, "insecure": {"1"}, "pinSHA256": {p.CertHash}}
-	hy2 := url.URL{
-		Scheme: "hysteria2", User: url.User(p.Password), Host: net.JoinHostPort(p.Host, strconv.Itoa(int(p.UDPPort))),
-		Path: "/", RawQuery: udp.Encode(), Fragment: "HeimVPN-HTTP3",
-	}
-	return []string{vless.String(), hy2.String()}
+	return vless.String()
 }
 
 // Path ist der Ort, an dem der Client sein Profil ablegt.

@@ -2,6 +2,7 @@ package guard
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"syscall"
@@ -15,7 +16,10 @@ var (
 	provider = wf.ProviderID{Data1: 0x6865696d, Data2: 0x7670, Data3: 0x4e01, Data4: [8]byte{0x9a, 0x51, 0x0c, 0x77, 0x31, 0xd2, 0x4b, 0x01}}
 	sublayer = wf.SublayerID{Data1: 0x6865696d, Data2: 0x7670, Data3: 0x4e01, Data4: [8]byte{0x9a, 0x51, 0x0c, 0x77, 0x31, 0xd2, 0x4b, 0x02}}
 
-	convertIndex = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("ConvertInterfaceIndexToLuid")
+	iphlpapi     = windows.NewLazySystemDLL("iphlpapi.dll")
+	convertIndex = iphlpapi.NewProc("ConvertInterfaceIndexToLuid")
+	initRow      = iphlpapi.NewProc("InitializeIpInterfaceEntry")
+	setRow       = iphlpapi.NewProc("SetIpInterfaceEntry")
 )
 
 // change führt Änderungen in einem Schritt aus. Dynamic bleibt aus, damit die Regeln einen Absturz überleben.
@@ -74,6 +78,20 @@ func adapterID() (uint64, bool) {
 	return luid, result == 0
 }
 
+// stopForwarding schaltet die Weiterleitung ab, die sing-tun am Adapter einschaltet. Mit ihr schickt Windows Pakete mit
+// der Adresse des Tunnels über jede passende Route hinaus, auch die von bestehenden Verbindungen. Die prüft die
+// Filterplattform nicht noch einmal.
+func stopForwarding(id uint64) error {
+	var row windows.MibIpInterfaceRow
+	initRow.Call(uintptr(unsafe.Pointer(&row))) // setzt alle Werte auf „nicht ändern“
+	row.Family, row.InterfaceLuid = windows.AF_INET, id
+	row.ForwardingEnabled, row.WeakHostSend = 0, 0
+	if result, _, _ := setRow.Call(uintptr(unsafe.Pointer(&row))); result != 0 {
+		return fmt.Errorf("Weiterleitung am Adapter bleibt an: %w", syscall.Errno(result))
+	}
+	return nil
+}
+
 // Lock schaltet die Sperre ein oder erneuert sie. Nach dem Anlegen des Adapters ist ein zweiter Aufruf nötig,
 // weil Windows ihn erst dann kennt.
 func Lock() error {
@@ -93,6 +111,9 @@ func Lock() error {
 		"dieser Rechner": {{Field: wf.FieldFlags, Op: wf.MatchTypeFlagsAllSet, Value: wf.ConditionFlagIsLoopback}},
 	}
 	if id, ok := adapterID(); ok {
+		if err := stopForwarding(id); err != nil {
+			return err
+		}
 		// Die Absenderadresse des Tunnels reicht nicht: Mit einer passenden Route schickt Windows solche Pakete über die
 		// Netzwerkkarte. Deshalb zählt, wo das Paket hinausgeht oder angekommen ist.
 		permits["Tunnel hinaus"] = []*wf.Match{is(wf.FieldIPLocalInterface, id), is(wf.FieldIPNexthopInterface, id)}

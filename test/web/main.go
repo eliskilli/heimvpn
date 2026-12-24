@@ -78,6 +78,20 @@ func main() {
 		fmt.Fprint(w, host)
 	})
 	http.HandleFunc("/echo", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, r.URL.Query().Get("text")) })
+	// Antwortet unverschlüsselt, tut aber so, als käme ein TLS-1.3-Gruß. Danach bleibt die Verbindung offen.
+	http.HandleFunc("/tls13", func(w http.ResponseWriter, _ *http.Request) {
+		body := append([]byte{3, 3}, make([]byte, 32)...)
+		body = append(append(body, 32), make([]byte, 32)...)
+		body = append(body, 0x13, 0x01, 0, 0, 6, 0, 0x2b, 0, 2, 3, 4)
+		hello := append([]byte{22, 3, 3, 0, byte(len(body) + 4), 2, 0, 0, byte(len(body))}, body...)
+		data := append([]byte{23, 3, 3, 0, 32}, make([]byte, 32)...)
+		w.Header().Set("Content-Length", fmt.Sprint(len(hello)+len(data)))
+		for _, part := range [][]byte{hello, data} {
+			w.(http.Flusher).Flush()
+			time.Sleep(300 * time.Millisecond) // damit jeder Teil einzeln ankommt
+			w.Write(part)
+		}
+	})
 	http.HandleFunc("/big", func(w http.ResponseWriter, _ *http.Request) {
 		block := make([]byte, 1<<20)
 		rand.Read(block)

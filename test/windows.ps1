@@ -110,6 +110,7 @@ try {
 
   Write-Host '4. Falsche Route aus dem fremden WLAN (TunnelVision)'
   route.exe add 1.1.1.1 mask 255.255.255.255 $route.NextHop | Out-Null
+  Check 'Gegenprobe: Route führt am Tunnel vorbei' (Find-NetRoute -RemoteIPAddress 1.1.1.1 | Select-Object -First 1).InterfaceAlias $route.InterfaceAlias
   Check 'Umweg am Tunnel vorbei ist gesperrt' (Reach 'http://1.1.1.1/') 'gesperrt'
   Check 'auch mit Absender aus dem Tunnel geht nichts vorbei' (Capture $cards '1.1.1.1' { curl.exe -s -m 4 -o NUL --interface 10.255.78.1 http://1.1.1.1/ }) 0
   # Eine Verbindung, die durch den Tunnel läuft, wenn die falsche Route dazukommt

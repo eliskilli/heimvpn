@@ -25,7 +25,7 @@ func (f *fakeSession) Close() error { f.closed = true; return nil }
 func validLink() string {
 	p := profile.New("laptop")
 	p.Host, p.TCPPort, p.UDPPort, p.SNI, p.UUID, p.PublicKey = "a.example", 443, 443, "b.example", "u", "k"
-	p.ShortID, p.Password, p.CertPin = "s", "p", "c"
+	p.ShortID, p.Password, p.CertPin = "01", "p", "c"
 	return p.Link()
 }
 
