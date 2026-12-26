@@ -8,6 +8,7 @@ set -euo pipefail
 
 REPO=https://github.com/eliskilli/heimvpn/releases/latest/download
 ACCESS=/root/heimvpn-zugang.txt
+PORT=${PORT:-443} # nur die automatischen Tests nehmen manchmal einen anderen
 
 fail() { echo "Fehler: $1" >&2; exit 1; }
 
@@ -42,19 +43,19 @@ main() {
   fi
   chmod +x "$DIR/$file"
 
-  if command -v ufw >/dev/null && ufw status | grep -q 'Status: active'; then ufw allow 443 >/dev/null; fi
+  if command -v ufw >/dev/null && ufw status | grep -q 'Status: active'; then ufw allow "$PORT" >/dev/null; fi
 
   if [ -f /etc/heimvpn/server.json ]; then # ein früherer Versuch ist auf halbem Weg gescheitert
     "$DIR/$file" server update && "$DIR/$file" server link test >"$DIR/ausgabe.txt"
   else
-    "$DIR/$file" server setup --host "$host" --sni www.microsoft.com --device test </dev/null >"$DIR/ausgabe.txt"
+    "$DIR/$file" server setup --host "$host" --sni www.microsoft.com --device test --port "$PORT" --listen "$PORT" </dev/null >"$DIR/ausgabe.txt"
   fi || fail "der Server ließ sich nicht einrichten. Mehr dazu: journalctl -u heimvpn"
   (umask 077; grep '^heimvpn://' "$DIR/ausgabe.txt" >"$ACCESS")
 
-  echo; echo "Fertig. Testserver läuft unter $host (TCP und UDP 443)."
+  echo; echo "Fertig. Testserver läuft unter $host (TCP und UDP $PORT)."
   echo "Diesen Link in HeimVPN.exe einfügen und wie ein Passwort behandeln:"; echo
   cat "$ACCESS"; echo
-  echo "Verbindet sich der Client nicht, die Firewall beim Anbieter prüfen: TCP 443 und UDP 443 müssen offen sein."
+  echo "Verbindet sich der Client nicht, die Firewall beim Anbieter prüfen: TCP $PORT und UDP $PORT müssen offen sein."
 }
 
 main "$@"

@@ -129,10 +129,10 @@ jobs:
           name: dateien
           path: dist
       - run: install -m 755 dist/${{ matrix.datei }} heimvpn-neu
-      - run: sudo test/port443.sh
+      - run: port=$(sudo test/freier-port.sh) && echo "PORT=$port" >>"$GITHUB_ENV"
       - name: Einrichten und beide Wege messen
         run: |
-          sudo BINARY=./heimvpn-neu ./testserver.sh "$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')" >ausgabe.txt || { grep -v heimvpn:// ausgabe.txt || true; sudo journalctl -u heimvpn --no-pager | tail -20; exit 1; }
+          sudo BINARY=./heimvpn-neu PORT=$PORT ./testserver.sh "$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')" >ausgabe.txt || { grep -v heimvpn:// ausgabe.txt || true; sudo journalctl -u heimvpn --no-pager | tail -20; exit 1; }
           grep -v heimvpn:// ausgabe.txt
           heimvpn test "$(grep '^heimvpn://' ausgabe.txt)" | tee messung.txt
           [ "$(grep -c Mbit/s messung.txt)" = 2 ] || { sudo journalctl -u heimvpn --no-pager | tail -20; exit 1; }
@@ -167,7 +167,7 @@ jobs:
       - name: testserver.sh macht nach einem Abbruch weiter
         run: |
           sudo rm /root/heimvpn-zugang.txt; sudo systemctl stop heimvpn
-          (umask 077; sudo BINARY=./heimvpn-neu ./testserver.sh >ausgabe2.txt) || { sudo journalctl -u heimvpn --no-pager | tail -20; grep -v heimvpn:// ausgabe2.txt; exit 1; }
+          (umask 077; sudo BINARY=./heimvpn-neu PORT=$PORT ./testserver.sh >ausgabe2.txt) || { sudo journalctl -u heimvpn --no-pager | tail -20; grep -v heimvpn:// ausgabe2.txt; exit 1; }
           cmp <(grep '^heimvpn://' ausgabe.txt) <(grep '^heimvpn://' ausgabe2.txt)
           [ "$(heimvpn test "$(grep '^heimvpn://' ausgabe2.txt)" | grep -c Mbit/s)" = 2 ]
 
@@ -183,10 +183,10 @@ jobs:
           name: dateien
           path: dist
       - run: install -m 755 dist/heimvpn-linux-amd64 heimvpn-neu
-      - run: sudo test/port443.sh
+      - run: port=$(sudo test/freier-port.sh) && echo "PORT=$port" >>"$GITHUB_ENV"
       - name: Release einrichten, aktualisieren, mit altem Link verbinden
         run: |
-          sudo ./testserver.sh "$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')" >ausgabe.txt
+          sudo PORT=$PORT ./testserver.sh "$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')" >ausgabe.txt
           sudo ./heimvpn-neu server update
           cmp heimvpn-neu /usr/local/bin/heimvpn
           uid=$(awk '/^Uid:/ {print $2}' /proc/$(systemctl show -p MainPID --value heimvpn)/status); echo "Dienst läuft mit Benutzernummer $uid"
