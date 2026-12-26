@@ -61,7 +61,10 @@ function Capture($cards, $address, $action) {
 }
 # Ein Container ist aus Sicht von Windows ein fremder Rechner in einem eigenen Netz.
 $image = 'mcr.microsoft.com/windows/nanoserver:ltsc2025'
-function From-Container($url) { $r = docker run --rm $image curl.exe -s -m 6 -o NUL -w '%{http_code}' $url 2>$null; if ("$r" -match '^[1-5]\d\d$') { 'offen' } else { 'gesperrt' } }
+function From-Container($url) { # curl meldet 000, wenn nichts antwortet. Ohne Zahl lief der Container gar nicht.
+  $r = "$(docker run --rm $image curl.exe -s -m 6 -o NUL -w '%{http_code}' $url 2>&1)"
+  if ($r -match '^[1-5]\d\d$') { 'offen' } elseif ($r -eq '000') { 'gesperrt' } else { "Docker: $r" }
+}
 function Fetch($url) { $r = curl.exe -s -m 8 $url; "$r" }
 
 $route = Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
@@ -96,7 +99,9 @@ try {
 
   Check 'Gegenprobe: Name des Servers ist bekannt' (Resolve-DnsName $name -Type A -DnsOnly -ErrorAction SilentlyContinue | Select-Object -First 1).IPAddress $lan
   Clear-DnsClientCache
-  docker pull -q $image 2>&1 | Out-Null
+  # Auf manchen Rechnern von GitHub startet Docker erst noch.
+  Start-Service docker -ErrorAction SilentlyContinue
+  foreach ($i in 1..20) { docker pull -q $image 2>&1 | Out-Null; if ($LASTEXITCODE -eq 0) { break }; Start-Sleep 5 }
   Check 'Gegenprobe: ein anderer Rechner erreicht diesen' (From-Container "http://${lan}:8080/") 'offen'
   Check 'Gegenprobe: ein Container erreicht das Internet' (From-Container 'http://1.1.1.1/') 'offen'
 
