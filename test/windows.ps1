@@ -17,10 +17,17 @@ Add-Type -Namespace Win -Name Api -MemberDefinition '
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int x, int y, uint data, IntPtr extra);'
 [Win.Api]::SetProcessDPIAware() | Out-Null
-function Open-App { # startet wie ein Doppelklick und wartet auf das Fenster
+function Button-Visible($app) { # ist der blaue Knopf unten rechts schon da?
+  $app.Refresh(); $r = New-Object int[] 4; [Win.Api]::GetWindowRect($app.MainWindowHandle, $r) | Out-Null
+  $dot = New-Object System.Drawing.Bitmap 1, 1; [System.Drawing.Graphics]::FromImage($dot).CopyFromScreen($r[2] - 118, $r[3] - 42, 0, 0, $dot.Size)
+  $color = $dot.GetPixel(0, 0); $color.B - $color.R -gt 80
+}
+function Open-App { # startet wie ein Doppelklick und wartet, bis das Fenster bedienbar ist
   $app = Start-Process $Exe -PassThru; $app.Handle | Out-Null; $script:started += $app
   foreach ($i in 1..40) { $app.Refresh(); if ($app.MainWindowTitle -eq 'HeimVPN' -or $app.HasExited) { break }; Start-Sleep -Milliseconds 500 }
-  Start-Sleep 7
+  $watch = [Diagnostics.Stopwatch]::StartNew()
+  while (-not (Button-Visible $app) -and $watch.Elapsed.TotalSeconds -lt 60) { Start-Sleep -Milliseconds 500 }
+  Write-Host ("  Knopf sichtbar nach {0:n1} s" -f $watch.Elapsed.TotalSeconds); Start-Sleep 2
   $app
 }
 function Press($app, $keys) {
