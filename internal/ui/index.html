@@ -6,197 +6,177 @@
 <style>
   :root {
     color-scheme: light dark;
-    --blau: #0b4f9e; --gelb: #f7b500; --rot: #c1121c; --aus: #4a555e;
-    --grund: light-dark(#eceff1, #1c2226); --schrift: light-dark(#1c2226, #eef1f3); --leise: light-dark(#53606a, #a9b4bc);
-    --linie: light-dark(#c9d0d5, #3b454c); --feld: light-dark(#fff, #12171a); --knopf: light-dark(#0b4f9e, #a9cdf7); --auf-knopf: light-dark(#fff, #0d2036);
-    --fehler: light-dark(#a80f18, #ff9d97);
+    --grund: light-dark(#fff, #1e1e1e); --text: light-dark(#1b1b1b, #fff); --grau: light-dark(#606060, #c0c0c0); --linie: light-dark(#e3e3e3, #3a3a3a); --rot: light-dark(#c42b1c, #ff99a4);
+    --akzent: light-dark(#005fb8, #60cdff); --auf-akzent: light-dark(#fff, #000); --knopf: light-dark(#fdfdfd, #373737); --knopfrand: light-dark(#d0d0d0, #4a4a4a); --knopf-unten: light-dark(#b9b9b9, #404040); --feldrand: light-dark(#868686, #9a9a9a);
+    --gitter: light-dark(#e9e9e9, #333); --flaeche: light-dark(#cfe3f6, #1d4559);
   }
-  * { box-sizing: border-box; }
-  html { scrollbar-width: thin; scrollbar-color: var(--leise) transparent; }
-  body { margin: 0; padding: 16px; background: var(--grund); color: var(--schrift); font: 15px/1.45 Bahnschrift, "DIN Alternate", Barlow, system-ui, sans-serif; }
-  main { max-width: 440px; margin: 0 auto; display: grid; gap: 16px; }
-  p, h1, h2, dl, dd { margin: 0; }
+  * { box-sizing: border-box; margin: 0; }
+  html { scrollbar-width: thin; }
+  body { background: var(--grund); color: var(--text); font: 14px/20px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
   [hidden] { display: none !important; }
   .unsichtbar { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  main { overflow: hidden; }
 
-  /* Schild */
-  .schild { --schild: var(--aus); --weiss: #fff; --mitte: transparent; position: relative; padding: 20px 20px 16px; border-radius: 18px; background: var(--schild); color: var(--weiss); text-align: center; transition: background .35s; }
-  .schild::before { content: ""; position: absolute; inset: 6px; border: 3px solid var(--weiss); border-radius: 13px; pointer-events: none; }
-  [data-state="misst"] .schild, [data-state="verbunden"] .schild { --schild: var(--blau); --mitte: var(--blau); }
-  [data-state="sucht"] .schild { --schild: var(--gelb); --weiss: #16191b; }
-  [data-state="gesperrt"] .schild { --schild: #fff; --weiss: #16191b; }
-  [data-state="gesperrt"] .schild::before { border-color: var(--rot); border-width: 9px; }
-  .ziel { font-size: 34px; line-height: 1.1; font-weight: 600; }
-  .ort { overflow-wrap: anywhere; font-stretch: 85%; }
-  .karte { display: grid; grid-template-columns: 1fr 120px 1fr; align-items: center; margin: 8px 0 4px; }
-  .karte svg { display: block; width: 120px; height: 208px; overflow: visible; }
-  .weg { display: grid; gap: 1px; font-stretch: 85%; opacity: .85; }
-  .weg.aktiv { opacity: 1; }
-  .weg:first-child { justify-items: end; text-align: right; } .weg:last-child { justify-items: start; text-align: left; }
-  .weg strong { font-size: 34px; line-height: 1.05; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .weg.zu strong { font-size: 20px; line-height: 1.3; }
-  .weg b { margin-top: 7px; padding: 1px 8px 0; border: 2px solid; border-radius: 5px; font-weight: 600; }
-  svg path { fill: none; stroke: var(--weiss); stroke-width: 5; stroke-linejoin: round; transition: stroke-width .35s; }
-  svg .pfeil { fill: var(--weiss); stroke: none; }
-  svg .markierung { stroke: var(--mitte); stroke-width: 2; stroke-dasharray: 9 8; opacity: 0; }
-  svg .aktiv .fahrbahn, [data-state="verbunden"] svg .stamm { stroke-width: 15; }
-  svg .aktiv .markierung { opacity: 1; }
-  .fluss svg .aktiv .markierung { animation: fahrt .7s linear infinite; }
-  [data-state="misst"] svg .fahrbahn, [data-state="sucht"] svg g:not(.zu) .fahrbahn { stroke-width: 7; stroke-dasharray: 20 14; animation: fahrt .8s linear infinite; }
-  svg rect, svg .ende { display: none; }
-  svg rect { fill: var(--rot); stroke: #fff; stroke-width: 3; }
-  svg .zu rect, svg .zu .ende { display: block; } svg .zu .frei { display: none; }
-  @keyframes fahrt { to { stroke-dashoffset: -34; } }
-  .sperre { margin: 26px auto 18px; width: 200px; height: 34px; border: 3px solid #16191b; border-radius: 4px; background: repeating-linear-gradient(115deg, var(--rot) 0 24px, #fff 24px 48px); }
+  .kopf { padding: 12px 16px 0; }
+  h1 { font-size: 20px; line-height: 28px; font-weight: 400; }
+  .kopf p { color: var(--grau); overflow-wrap: anywhere; }
+  .an .kopf { min-height: 53px; padding: 11px 16px 13px; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 16px; }
+  [data-state="gesperrt"] h1 { color: var(--rot); } [data-state="gesperrt"] .kopf p { color: inherit; }
+  .jetzt { flex: 1; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; font-size: 12px; color: var(--grau); font-variant-numeric: tabular-nums; }
+  .jetzt b { margin-right: 5px; font-size: 24px; line-height: 28px; font-weight: 400; } .jetzt span:first-child b { color: var(--text); }
 
-  /* Zustand */
-  h1 { font-size: 27px; line-height: 1.2; font-weight: 600; }
-  .zustand p { color: var(--leise); margin-top: 3px; }
-  .tempo { display: flex; gap: 20px; margin-top: 8px; font-variant-numeric: tabular-nums; }
-  .tempo span { color: var(--leise); }
-  button { font: inherit; font-weight: 600; min-height: 48px; padding: 0 18px; border-radius: 8px; border: 2px solid var(--knopf); background: var(--knopf); color: var(--auf-knopf); cursor: pointer; }
-  button.umriss { background: transparent; color: var(--schrift); border-color: var(--leise); }
-  button.text { min-height: 36px; padding: 0; border: 0; background: none; color: var(--knopf); text-decoration: underline; text-underline-offset: 3px; }
-  button:active:not(:disabled) { translate: 0 1px; }
-  button:disabled { opacity: .55; cursor: default; }
-  :focus-visible { outline: 3px solid var(--gelb); outline-offset: 2px; box-shadow: 0 0 0 2px var(--schrift); }
-  .knoepfe { display: grid; gap: 10px; }
-  .hinweis { color: var(--leise); font-size: 14px; text-align: center; }
-  .fehler { padding: 12px 14px; border-left: 5px solid var(--fehler); background: var(--feld); overflow-wrap: anywhere; }
-  dl { display: grid; border-top: 1px solid var(--linie); }
-  dl div { display: grid; grid-template-columns: 132px 1fr; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--linie); }
-  dt { color: var(--leise); overflow-wrap: anywhere; } dd { overflow-wrap: anywhere; }
-  .neben { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-  form { display: grid; gap: 10px; }
-  label { font-weight: 600; }
-  textarea { width: 100%; min-height: 104px; padding: 10px; font: 13px/1.4 Consolas, ui-monospace, monospace; border-radius: 8px; border: 2px solid var(--leise); background: var(--feld); color: var(--schrift); resize: vertical; }
-  textarea::placeholder { color: var(--leise); opacity: 1; }
-  @media (max-width: 380px) { .karte { grid-template-columns: 1fr 96px 1fr; } .karte svg { width: 96px; } .ziel { font-size: 29px; } dl div { grid-template-columns: 1fr; gap: 0; } }
-  @media (max-width: 300px) { .karte { grid-template-columns: 1fr 1fr; gap: 12px; } .karte svg { display: none; } .sperre { width: auto; } }
-  @media (forced-colors: active) { .schild, .schild * { forced-color-adjust: none; } } /* Schildfarben tragen die Bedeutung */
-  @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
+  .verlauf { position: relative; height: 178px; border-block: 1px solid var(--linie); font-size: 11px; line-height: 14px; color: var(--grau); }
+  .verlauf svg { display: block; width: 100%; height: 100%; } .verlauf span { position: absolute; top: 4px; left: 8px; } .verlauf span + span { left: auto; right: 8px; }
+  path { fill: none; vector-effect: non-scaling-stroke; }
+  .gitter { stroke: var(--gitter); } #flaeche { fill: var(--flaeche); } #laden { stroke: var(--akzent); stroke-width: 1.5; stroke-linejoin: round; } #senden { stroke: var(--grau); stroke-dasharray: 3 2; }
+
+  table { width: 100%; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th { padding: 10px 0 2px; font-size: 12px; font-weight: 400; color: var(--grau); }
+  td { padding: 4px 0; } th, td { text-align: right; }
+  th:first-child, td:first-child { padding-left: 16px; text-align: left; } th:last-child, td:last-child { padding-right: 16px; }
+  th:nth-child(1) { width: 20%; } th:nth-child(2) { width: 28%; } th:nth-child(3) { width: 18%; }
+  .benutzt td { font-weight: 600; } .benutzt td:first-child { box-shadow: inset 3px 0 var(--akzent); }
+  .zu td { color: var(--rot); } .grund td { padding: 0 16px 6px; font-size: 12px; line-height: 16px; color: var(--grau); overflow-wrap: anywhere; }
+
+  #error { padding: 10px 16px 0; color: var(--rot); overflow-wrap: anywhere; }
+  .knoepfe { display: flex; flex-flow: row-reverse wrap; gap: 8px; padding: 16px; }
+  button { min-width: 104px; min-height: 32px; padding: 4px 12px; font: inherit; color: inherit; background: var(--knopf); border: 1px solid var(--knopfrand); border-bottom-color: var(--knopf-unten); border-radius: 4px; }
+  button:hover:not(:disabled) { background: light-dark(#f5f5f5, #3f3f3f); } button:active:not(:disabled) { color: var(--grau); }
+  button.haupt { color: var(--auf-akzent); background: var(--akzent); border-color: var(--akzent); } button.haupt:hover:not(:disabled) { color: var(--auf-akzent); background: light-dark(#196fbf, #58bbe8); }
+  button:disabled { opacity: .5; }
+  :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+
+  label, .hinweis { display: block; padding: 12px 16px 6px; } .hinweis { padding: 6px 16px 0; font-size: 12px; line-height: 16px; color: var(--grau); }
+  code { font: 12px Consolas, ui-monospace, monospace; }
+  textarea { display: block; width: calc(100% - 32px); height: 84px; margin: 0 16px; padding: 6px 10px; font: 13px/18px Consolas, ui-monospace, monospace; color: inherit; background: var(--knopf); border: 1px solid var(--knopfrand); border-bottom-color: var(--feldrand); border-radius: 4px; resize: none; }
+  textarea:focus { outline: 0; border-bottom: 2px solid var(--akzent); padding-bottom: 5px; } textarea::placeholder { color: var(--grau); opacity: 1; }
+
+  .status { display: flex; border-top: 1px solid var(--linie); font-size: 12px; line-height: 16px; color: var(--grau); white-space: nowrap; }
+  .status span { padding: 5px 10px; } .status span + span { border-left: 1px solid var(--linie); } .status span:first-child { padding-left: 16px; }
+  #host { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .status span:last-child { padding-right: 16px; }
+
+  @media (min-width: 640px) { body { background: light-dark(#f3f3f3, #141414); } main { width: 460px; margin: 48px auto; background: var(--grund); border: 1px solid var(--linie); border-radius: 8px; } } /* im Browser */
 </style>
 <body data-state="getrennt">
-<main>
-  <section class="schild" aria-label="Wege nach Hause">
-    <p class="ziel" id="ziel">Zuhause</p>
-    <p class="ort" id="ort"></p>
-    <div class="karte" id="karte">
-      <div class="weg" id="weg-https"></div>
-      <svg viewBox="0 0 120 208" aria-hidden="true">
-        <path class="stamm" d="M60 208V176"/><path class="stamm" d="M60 46V22"/><path class="pfeil" d="M60 0L82 27H38Z"/>
-        <g id="spur-https"><path class="fahrbahn frei" d="M60 177L22 146V76L60 45"/><path class="fahrbahn ende" d="M60 177L22 146V104"/><path class="markierung" d="M60 204V177L22 146V76L60 45V28"/><rect x="5" y="98" width="34" height="12" rx="2"/></g>
-        <g id="spur-http3"><path class="fahrbahn frei" d="M60 177L98 146V76L60 45"/><path class="fahrbahn ende" d="M60 177L98 146V104"/><path class="markierung" d="M60 204V177L98 146V76L60 45V28"/><rect x="81" y="98" width="34" height="12" rx="2"/></g>
-      </svg>
-      <div class="weg" id="weg-http3"></div>
-    </div>
-    <div class="sperre" id="sperre" hidden></div>
-    <p class="ort" id="start"></p>
-  </section>
-
-  <section class="zustand">
-    <div aria-live="polite"><h1 id="title"></h1><p id="detail"></p></div>
-    <div class="tempo" id="speed" hidden><div><span>Laden</span> <b id="down"></b></div><div><span>Senden</span> <b id="up"></b></div></div>
-  </section>
-  <p class="fehler" id="error" role="alert" hidden></p>
-
-  <div class="knoepfe" id="actions">
-    <button id="toggle">Verbinden</button>
-    <button id="unlock" class="umriss" hidden>Internet ohne VPN freigeben</button>
-    <p class="hinweis" id="hint" hidden>Wenn du HeimVPN schließt, wird die Verbindung getrennt.</p>
+<main id="main">
+  <div class="kopf">
+    <div aria-live="polite" id="ansage"><h1 id="title"></h1></div>
+    <p id="detail"></p>
+    <div class="jetzt" id="speed" hidden><span><b id="down"></b>Mbit/s laden</span><span><b id="up"></b>Mbit/s senden</span></div>
   </div>
+  <p id="error" role="alert" hidden></p>
 
-  <dl id="facts" hidden></dl>
+  <div id="live" hidden>
+    <div class="verlauf" aria-hidden="true">
+      <svg viewBox="0 0 600 176" preserveAspectRatio="none"><path class="gitter" d="M0 44H600M0 88H600M0 132H600M100 0V176M200 0V176M300 0V176M400 0V176M500 0V176"/><path id="flaeche"/><path id="laden"/><path id="senden"/></svg>
+      <span>1 Minute</span><span id="skala"></span>
+    </div>
+    <table><thead><tr><th scope="col">Weg</th><th scope="col">Tempo</th><th scope="col">Ping</th><th scope="col">Zustand</th></tr></thead><tbody id="wege"></tbody></table>
+  </div>
 
   <form id="setup" hidden>
     <label for="link">Zugangslink</label>
     <textarea id="link" name="link" placeholder="heimvpn://…" spellcheck="false" autocomplete="off" required aria-describedby="help"></textarea>
-    <p class="hinweis" id="help" style="text-align:left">Der Link ist wie ein Schlüssel. Gib ihn niemandem.</p>
-    <button>Zugang speichern</button>
-    <button type="button" class="umriss" id="cancel" hidden>Abbrechen</button>
+    <p class="hinweis" id="help">Der Server zeigt ihn mit <code>sudo heimvpn server link NAME</code>. Er ist wie ein Schlüssel, gib ihn niemandem.</p>
+    <div class="knoepfe"><button class="haupt">Speichern</button><button type="button" id="cancel" hidden>Abbrechen</button></div>
   </form>
-  <div class="neben" id="more"><button class="text" id="measure">Wege neu messen</button><button class="text" id="change">Anderen Zugang einfügen</button></div>
+
+  <div class="knoepfe" id="actions">
+    <button id="toggle">Verbinden</button>
+    <button id="unlock" hidden>Ohne VPN freigeben</button>
+    <button id="measure" hidden>Neu messen</button>
+    <button id="change" hidden>Zugang ändern …</button>
+  </div>
+  <div class="status" id="status" hidden><span id="since"></span><span id="host"></span><span>Notsperre ein</span></div>
 </main>
 <script>
 const $ = id => document.getElementById(id);
 const names = { https: "HTTPS", http3: "HTTP/3" };
 const number = n => n.toLocaleString("de-DE", { maximumFractionDigits: n < 10 ? 1 : 0 });
 const make = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text, className: cls || "" });
-const sentence = s => s.charAt(0).toUpperCase() + s.slice(1);
-const shorten = s => s.length > 60 ? s.slice(0, 57) + "…" : s;
-let editing = false, busy = "", last = null, failed = 0, shown = "", listed = "", refocus = "";
+const sentence = s => s && s.charAt(0).toUpperCase() + s.slice(1) + (/[.!?…]$/.test(s) ? "" : ".");
+let editing = false, busy = "", last = null, mark = null, failed = 0, listed = "", refocus = "", fitted = 0, samples = [];
 
 const texts = {
-  getrennt: ["Getrennt", () => "Dein Internet läuft gerade ohne VPN."],
-  misst: ["Wege werden gemessen", () => "Das dauert etwa 10 Sekunden. Der schnellere Weg gewinnt."],
-  verbunden: ["Verbunden", s => `Dein Internet läuft über ${names[s.active]} nach Hause.`],
-  sucht: ["Umleitung wird gesucht", () => "Gerade geht kein Weg. Dein Internet bleibt zu, bis wieder einer frei ist. Im Hotel oder Zug: erst trennen, im WLAN anmelden, dann neu verbinden."],
-  gesperrt: ["Internet gesperrt", () => "HeimVPN wurde zuletzt nicht normal beendet. Damit nichts ungeschützt hinausgeht, ist das Internet zu."],
-  leer: ["Zugang einrichten", () => "Den Link zeigt dein Server mit: sudo heimvpn server link NAME"],
+  getrennt: ["Getrennt", s => s.host],
+  misst: ["Wege werden gemessen", () => "etwa 10 Sekunden"],
+  verbunden: ["Verbunden", () => ""],
+  sucht: ["Verbindung unterbrochen", () => "HeimVPN sucht einen neuen Weg, so lange ist das Internet gesperrt. Im Hotel oder Zug: erst trennen, im WLAN anmelden, dann neu verbinden."],
+  gesperrt: ["Internet gesperrt", () => "HeimVPN wurde nicht normal beendet, die Notsperre ist noch aktiv."],
+  leer: ["Zugang einrichten", () => ""],
   ende: ["HeimVPN ist beendet", () => "Dieses Fenster kannst du schließen. Geht dein Internet nicht, hält es die Notsperre zu: Starte HeimVPN neu, dann kannst du es freigeben."],
 };
+const write = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; }; // sonst liest ein Screenreader jede Sekunde vor, und markierter Text verschwindet
 
-function lane(path, result, s) {
-  const active = s.state === "verbunden" && s.active === path, dead = !!result && !result.ok;
-  $("spur-" + path).setAttribute("class", active ? "aktiv" : dead ? "zu" : "");
-  const box = $("weg-" + path);
-  box.className = `weg${active ? " aktiv" : ""}${dead ? " zu" : ""}`;
-  const parts = [];
-  if (result) parts.push(make("strong", dead ? "geht nicht" : number(result.mbit)));
-  if (result && !dead) parts.push(make("span", "Mbit/s"));
-  parts.push(make("b", names[path]));
-  if (result && !dead) parts.push(make("span", `Ping ${result.ping} ms`));
-  if (active) parts.push(make("span", "wird benutzt", "unsichtbar"));
-  box.replaceChildren(...parts);
+function paths(s) {
+  const rows = [];
+  for (const path in names) {
+    const r = (s.results || []).find(r => r.path === path), used = s.state === "verbunden" && s.active === path, dead = !!r && !r.ok;
+    const state = dead ? "geht nicht" : used ? "benutzt" : s.state === "verbunden" ? "bereit" : s.state === "misst" ? "wird gemessen" : "wird geprüft";
+    rows.push([used ? "benutzt" : dead ? "zu" : "", names[path], r && !dead ? `${number(r.mbit)} Mbit/s` : "–", r && !dead ? `${r.ping} ms` : "–", state]);
+    if (dead) rows.push(["grund", sentence(r.error)]);
+  }
+  if (listed === (listed = JSON.stringify(rows))) return;
+  $("wege").replaceChildren(...rows.map(([cls, ...cells]) => {
+    const row = make("tr", "", cls); row.append(...cells.map(c => make("td", c)));
+    if (cells.length === 1) row.firstChild.colSpan = 4;
+    return row;
+  }));
 }
 
-function facts(s, results) {
-  const isName = /[a-z]/i.test(s.host) && !s.host.includes(":");
-  const rows = [["Das Netz hier sieht", `${isName ? `die Namen ${s.cover} und ${shorten(s.host)}` : `den Namen ${s.cover}`} und die Adresse deines Servers`]];
-  if (s.state === "verbunden") rows.push(["Verschlüsselung", "TLS 1.3, Schlüssel des Servers geprüft"], ["Namensauflösung", "läuft über Zuhause"]);
-  rows.push(["Notsperre", "an, auch wenn HeimVPN abstürzt"]);
-  for (const r of results) if (!r.ok) rows.push([`${names[r.path]} geht nicht`, sentence(r.error)]);
-  if (listed === (listed = JSON.stringify(rows))) return; // sonst verschwindet markierter Text jede Sekunde
-  $("facts").replaceChildren(...rows.map(([name, value]) => { const row = document.createElement("div"); row.append(make("dt", name), make("dd", value)); return row; }));
+function draw() {
+  const end = samples.at(-1).at, peak = Math.max(4.5, ...samples.map(p => p.down), ...samples.map(p => p.up)) * 1.1;
+  const unit = 10 ** Math.floor(Math.log10(peak)), top = [1, 1.5, 2, 3, 4, 5, 6, 8, 10].find(n => n * unit >= peak) * unit;
+  const line = key => samples.map((p, i) => `${i ? "L" : "M"}${(600 - (end - p.at) / 100).toFixed(1)} ${(176 - p[key] / top * 175).toFixed(1)}`).join("");
+  const down = line("down");
+  $("laden").setAttribute("d", down); $("senden").setAttribute("d", line("up"));
+  $("flaeche").setAttribute("d", `${down}V176H${(600 - (end - samples[0].at) / 100).toFixed(1)}Z`);
+  write("skala", `${number(top)} Mbit/s`);
+}
+
+function traffic(s, on) {
+  const now = Date.now(), known = on && mark && mark.since === s.since;
+  if (known && now - mark.at < 500) return; // zwei Antworten kurz nacheinander ergäben ein erfundenes Tempo
+  if (!known) samples = [];
+  const rate = key => known ? Math.max(0, s[key] - mark[key]) * 8 / 1000 / (now - mark.at) : 0;
+  const point = { at: now, down: rate("received"), up: rate("sent") };
+  mark = { at: now, since: s.since, received: s.received, sent: s.sent };
+  $("down").textContent = number(point.down); $("up").textContent = number(point.up);
+  samples = [...samples.filter((_, i) => !samples[i + 1] || samples[i + 1].at > now - 60000), point];
+  if (on) draw();
+}
+
+function started(ms) {
+  const date = new Date(ms), today = date.toDateString() === new Date().toDateString();
+  return date.toLocaleString("de-DE", { ...(today ? {} : { day: "numeric", month: "numeric" }), hour: "2-digit", minute: "2-digit" });
 }
 
 function show(s) {
   const has = !!s.host, form = !has || editing, on = ["misst", "verbunden", "sucht"].includes(s.state), blocked = s.state === "gesperrt";
   const focused = document.activeElement;
-  document.body.dataset.state = s.state;
-  const key = form && s.state === "getrennt" ? "leer" : s.state, [title, detail] = texts[key];
-  if (shown !== key + s.active) { $("title").textContent = title; $("detail").textContent = detail(s); shown = key + s.active; }
-  $("ort").textContent = blocked ? "für alles ohne VPN" : has ? shorten(s.host) : "noch kein Zugang";
-  $("start").textContent = blocked ? "" : s.name ? `Dieses Gerät: ${shorten(s.name)}` : "Dieses Gerät";
-  $("karte").hidden = blocked; $("sperre").hidden = !blocked;
-  $("ziel").textContent = blocked ? "Gesperrt" : "Zuhause";
-  const results = on ? s.results || [] : [];
-  for (const path in names) lane(path, results.find(r => r.path === path), s);
-
-  $("speed").hidden = s.state !== "verbunden";
-  if (!s.at) { // frisch vom Programm, nicht nur neu gezeichnet
-    const now = Date.now(), known = on && last && last.since === s.since && now > last.at;
-    const rate = key => known ? Math.max(0, s[key] - last[key]) * 8 / 1000 / (now - last.at) : 0;
-    const down = rate("received"), up = rate("sent");
-    $("down").textContent = `${number(down)} Mbit/s`; $("up").textContent = `${number(up)} Mbit/s`;
-    document.body.classList.toggle("fluss", down + up > 0.05);
-    last = { ...s, at: now };
+  document.body.dataset.state = s.state; document.body.className = on ? "an" : "";
+  const [title, detail] = texts[form && s.state === "getrennt" ? "leer" : s.state];
+  write("title", title); write("detail", detail(s)); $("detail").hidden = !detail(s);
+  $("ansage").className = s.state === "verbunden" ? "unsichtbar" : ""; $("speed").hidden = s.state !== "verbunden";
+  if (s !== last) traffic(s, on); // frisch vom Programm, nicht nur neu gezeichnet
+  last = s;
+  $("live").hidden = $("status").hidden = !on;
+  if (on) {
+    paths(s);
+    write("since", s.state === "verbunden" ? `Verbunden seit ${started(s.since)}` : s.state === "misst" ? "Messung läuft" : "Unterbrochen");
+    write("host", s.host);
+    $("host").title = `Das Netz hier sieht nur ${/[a-z]/i.test(s.host) && !s.host.includes(":") ? `die Namen ${s.cover} und ${s.host}` : `den Namen ${s.cover}`} und die Adresse deines Servers.`;
   }
 
-  const error = sentence(s.error || "");
-  $("error").hidden = !error;
-  if ($("error").textContent !== error) $("error").textContent = error; // sonst liest ein Screenreader sie jede Sekunde vor
+  $("error").hidden = !s.error; write("error", sentence(s.error || ""));
   $("actions").hidden = form && !blocked;
   $("toggle").hidden = !has; $("toggle").disabled = !!busy;
-  $("toggle").textContent = busy === "connect" ? "Verbinde …" : busy === "disconnect" ? "Trenne …" : on ? "Trennen" : "Verbinden";
-  $("toggle").className = on ? "umriss" : "";
+  write("toggle", busy === "connect" ? "Verbinde …" : busy === "disconnect" ? "Trenne …" : on ? "Trennen" : "Verbinden");
+  $("toggle").className = on ? "" : "haupt";
   $("unlock").hidden = !blocked; $("unlock").disabled = !!busy;
-  $("hint").hidden = !on;
-  $("facts").hidden = !on; if (on) facts(s, results);
-  $("setup").hidden = !form || on; $("cancel").hidden = !has;
-  $("more").hidden = form;
   $("measure").hidden = !on; $("measure").disabled = !!busy || s.state !== "verbunden";
   $("change").hidden = on || blocked;
+  $("setup").hidden = !form || on; $("cancel").hidden = !has;
 
   // Verschwindet der gedrückte Knopf, geht die Tastatur zum nächsten sinnvollen Element.
   const usable = e => e.offsetParent && !e.disabled;
@@ -205,18 +185,18 @@ function show(s) {
 }
 
 function ended() {
-  document.body.dataset.state = "getrennt"; document.body.classList.remove("fluss");
-  [$("title").textContent, $("detail").textContent] = [texts.ende[0], texts.ende[1]()];
-  for (const id of ["speed", "error", "actions", "facts", "setup", "more"]) $(id).hidden = true;
+  document.body.dataset.state = "getrennt"; document.body.className = "";
+  write("title", texts.ende[0]); write("detail", texts.ende[1]());
+  $("ansage").className = ""; $("detail").hidden = false;
+  for (const id of ["speed", "error", "live", "setup", "actions", "status"]) $(id).hidden = true;
 }
 
 async function call(name, body) {
-  if (name) { busy = name; if (last) show({ ...last, error: "" }); }
+  if (name) { busy = name; if (last) { last.error = ""; show(last); } }
   try {
     const reply = await fetch(name || "status", name ? { method: "POST", body } : {});
     const s = await reply.json();
     if (name) busy = "";
-    if (failed) shown = "";
     failed = 0; show(s); return s;
   } catch {
     busy = "";
@@ -234,7 +214,14 @@ $("setup").onsubmit = async event => {
   const s = await call("profile", new URLSearchParams(new FormData(event.target)));
   if (s && !s.error) { event.target.reset(); edit(false); $("toggle").focus(); }
 };
-call().then(() => window.pageReady?.()); // das App-Fenster gibt der Seite dann die Tastatur
+call().then(() => {
+  window.pageReady?.(); // das App-Fenster gibt der Seite dann die Tastatur
+  // Das App-Fenster ist immer so hoch wie sein Inhalt.
+  if (window.fitHeight) new ResizeObserver(() => {
+    const height = Math.ceil($("main").getBoundingClientRect().height * devicePixelRatio);
+    if (height !== fitted) window.fitHeight(fitted = height);
+  }).observe($("main"));
+});
 setInterval(() => busy || call(), 1000);
 </script>
 </body>

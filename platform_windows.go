@@ -129,13 +129,13 @@ func showWindow(url string, disconnect func() error) bool {
 	dpi, _, _ := user32.NewProc("GetDpiForSystem").Call()
 	scale := func(size uint) uint { return size * uint(max(dpi, 96)) / 96 }
 
-	// Auf kleinen Bildschirmen nicht höher als der Platz über der Taskleiste.
-	const usableHeight = 17
-	available, _, _ := user32.NewProc("GetSystemMetrics").Call(usableHeight)
-
+	dark := darkTheme()
+	if dark {
+		os.Setenv("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", "0xFF1E1E1E") // sonst blitzt das Fenster beim Öffnen weiß auf
+	}
 	view := webview2.NewWithOptions(webview2.WebViewOptions{
 		AutoFocus: true, DataPath: filepath.Join(dir, "Fenster"),
-		WindowOptions: webview2.WindowOptions{Title: windowTitle, Width: scale(460), Height: min(scale(860), uint(max(available, 400))), Center: true},
+		WindowOptions: webview2.WindowOptions{Title: windowTitle, Width: scale(476), Height: scale(200), Center: true},
 	})
 	if view == nil {
 		openBrowser(url)
@@ -143,11 +143,12 @@ func showWindow(url string, disconnect func() error) bool {
 		return true
 	}
 	window := uintptr(view.Window())
-	view.SetSize(int(scale(360)), int(scale(520)), webview2.HintMin)
+	view.SetSize(int(scale(376)), int(scale(140)), webview2.HintMin)
 	setIcon(window)
-	colorTitleBar(window)
+	colorTitleBar(window, dark)
 	handleMessages(window, disconnect)
 	view.Bind("pageReady", func() { focusPage(window) })
+	view.Bind("fitHeight", func(height int) { fitHeight(window, int32(height)) })
 	view.Navigate(url)
 	view.Run()
 	return true
@@ -170,22 +171,60 @@ func setIcon(window uintptr) {
 	}
 }
 
-// colorTitleBar gibt der Titelleiste die Hintergrundfarbe der Oberfläche, hell oder dunkel wie in Windows eingestellt.
-func colorTitleBar(window uintptr) {
+// darkTheme sagt, ob in Windows dunkle Apps eingestellt sind.
+func darkTheme() bool {
+	key, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer key.Close()
+	light, _, err := key.GetIntegerValue("AppsUseLightTheme")
+	return err == nil && light == 0
+}
+
+// colorTitleBar gibt der Titelleiste die Hintergrundfarbe der Oberfläche.
+func colorTitleBar(window uintptr, darkTheme bool) {
 	const (
 		darkMode     = 20
 		captionColor = 35 // erst ab Windows 11, vorher ohne Wirkung
 	)
-	dark, color := uint32(0), uint32(0xf1efec) // --grund aus index.html, hier in der Reihenfolge Blau, Grün, Rot
-	if key, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, registry.QUERY_VALUE); err == nil {
-		if light, _, err := key.GetIntegerValue("AppsUseLightTheme"); err == nil && light == 0 {
-			dark, color = 1, 0x26221c
-		}
-		key.Close()
+	dark, color := uint32(0), uint32(0xffffff) // --grund aus index.html
+	if darkTheme {
+		dark, color = 1, 0x1e1e1e
 	}
 	set := dwmapi.NewProc("DwmSetWindowAttribute")
 	set.Call(window, darkMode, uintptr(unsafe.Pointer(&dark)), 4)
 	set.Call(window, captionColor, uintptr(unsafe.Pointer(&color)), 4)
+}
+
+// fitHeight macht das Fenster so hoch wie seinen Inhalt, höchstens bis zur Taskleiste. Reicht der Platz nach unten
+// nicht, rückt es nach oben.
+func fitHeight(window uintptr, content int32) {
+	const (
+		nearest  = 2
+		noZOrder = 0x04
+		noFocus  = 0x10
+	)
+	if maximized, _, _ := user32.NewProc("IsZoomed").Call(window); maximized != 0 {
+		return
+	}
+	var outer, inner windows.Rect
+	screen := struct {
+		size          uint32
+		monitor, work windows.Rect
+		flags         uint32
+	}{}
+	screen.size = uint32(unsafe.Sizeof(screen))
+	monitor, _, _ := user32.NewProc("MonitorFromWindow").Call(window, nearest)
+	user32.NewProc("GetWindowRect").Call(window, uintptr(unsafe.Pointer(&outer)))
+	user32.NewProc("GetClientRect").Call(window, uintptr(unsafe.Pointer(&inner)))
+	if ok, _, _ := user32.NewProc("GetMonitorInfoW").Call(monitor, uintptr(unsafe.Pointer(&screen))); ok == 0 {
+		return
+	}
+	frame := outer.Bottom - outer.Top - inner.Bottom
+	height := min(content+frame, screen.work.Bottom-screen.work.Top)
+	top := max(min(outer.Top, screen.work.Bottom-height), screen.work.Top)
+	user32.NewProc("SetWindowPos").Call(window, 0, uintptr(outer.Left), uintptr(top), uintptr(outer.Right-outer.Left), uintptr(height), noZOrder|noFocus)
 }
 
 // focusPage gibt der Seite im Fenster die Tastatur. go-webview2 macht das nur, wenn das Fenster aktiviert wird.

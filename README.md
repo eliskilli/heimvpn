@@ -47,8 +47,8 @@ Nimm einen DynDNS-Namen mit IPv6-Adresse, falls das fremde Netz IPv6 kann, oder 
 ## 2. Gerät verbinden
 
 **Windows:** ProtonVPN beenden, `HeimVPN.exe` starten und die Administrator-Abfrage bestätigen. Link einfügen,
-speichern, **Verbinden**. Das Schild zeigt beide Wege mit ihrem Tempo: Blau heißt verbunden, Gelb heißt, HeimVPN sucht
-einen neuen Weg, Rot-Weiß heißt gesperrt. Schließt du das Fenster, wird getrennt.
+speichern, **Verbinden**. Das Diagramm zeigt dein Tempo der letzten Minute, die Tabelle darunter beide Wege. Bleibt
+es langsam, drück *Neu messen*. Schließt du das Fenster, wird getrennt.
 Windows warnt beim ersten Start vor einem unbekannten Herausgeber, weil die Datei nicht signiert ist. Meldet es „Der
 Computer wurde durch Windows geschützt“, geht es über *Weitere Informationen* und *Trotzdem ausführen* weiter.
 Fehlt auf einem älteren Windows 10 die Komponente WebView2, öffnet sich die Oberfläche im Browser. Dann trennt nicht der
@@ -114,7 +114,7 @@ sudo ./heimvpn-linux-amd64 server update
 |---|---|
 | Beide Wege „keine Antwort“ | Portfreigabe fehlt, falsche Adresse oder DS-Lite |
 | Nur HTTP/3 geht nicht | Netz sperrt UDP oder die UDP-Freigabe fehlt. HTTPS reicht. |
-| „Internet gesperrt“ | HeimVPN wurde nicht normal beendet. Neu verbinden oder „Internet ohne VPN freigeben“ drücken. Ohne Fenster geht das mit `HeimVPN.exe unlock` oder `sudo ./heimvpn-linux-amd64 unlock`. |
+| „Internet gesperrt“ | HeimVPN wurde nicht normal beendet. Neu verbinden oder „Ohne VPN freigeben“ drücken. Ohne Fenster geht das mit `HeimVPN.exe unlock` oder `sudo ./heimvpn-linux-amd64 unlock`. |
 | Anmeldeseite im Hotel oder Zug erscheint nicht | Erst trennen, dort anmelden, dann verbinden |
 | Drucker oder NAS im fremden Netz weg | Gewollt: Solange du verbunden bist, geht nur Verkehr durch den Tunnel. |
 | Dein Windows-PC ist per Freigabe oder Remotedesktop aus dem fremden Netz nicht mehr erreichbar | Ebenfalls gewollt, solange du verbunden bist. |

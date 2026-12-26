@@ -27,9 +27,9 @@ function Press($app, $keys) {
   (New-Object -ComObject WScript.Shell).AppActivate($app.Id) | Out-Null; Start-Sleep 1
   [System.Windows.Forms.SendKeys]::SendWait($keys)
 }
-function Click-Main($app) { # klickt auf den großen Knopf unter dem Schild
+function Click-Main($app) { # klickt auf den Knopf unten rechts
   $app.Refresh(); $r = New-Object int[] 4; [Win.Api]::GetWindowRect($app.MainWindowHandle, $r) | Out-Null
-  [Win.Api]::SetCursorPos($r[0] + 230, $r[1] + 497) | Out-Null; Start-Sleep -Milliseconds 300
+  [Win.Api]::SetCursorPos($r[2] - 70, $r[3] - 42) | Out-Null; Start-Sleep -Milliseconds 300
   [Win.Api]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); [Win.Api]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
 }
 function Photo($app, $name) { # Bildschirmfoto ins Protokoll, damit man das Fenster prüfen kann
@@ -148,11 +148,13 @@ try {
   Check 'Heimdienst durch den Tunnel' (Fetch 'http://10.255.77.1:8080/') 'heimdienst'
   Stop-Process $app -Force; Start-Sleep 2
   Check 'Absturz: Internet bleibt gesperrt' (Reach 'http://1.1.1.1/') 'gesperrt'
+  $theme = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+  New-Item $theme -Force | Out-Null; Set-ItemProperty $theme AppsUseLightTheme 0 -Type DWord # ab hier im dunklen Modus
   $app = Open-App; Photo $app 'gesperrt'
   Press $app '{TAB}'; Start-Sleep 1; Photo $app 'tastatur'
   Write-Host "  Vordergrund: $([Win.Api]::GetForegroundWindow()), HeimVPN: $($app.MainWindowHandle)"
   Press $app '{ENTER}'
-  Check 'Verbinden trotz Sperre, nur mit der Tastatur' (Wait-Adapter) 'Up'
+  Check 'Verbinden trotz Sperre, nur mit der Tastatur' (Wait-Adapter) 'Up'; Photo $app 'dunkel'
   $app.Refresh(); $app.CloseMainWindow() | Out-Null
   Check 'Fenster schließen beendet HeimVPN' ($app.WaitForExit(15000) -and $app.ExitCode -eq 0) 'True'
   Check 'Adapter ist weg' (Get-NetAdapter -Name heimvpn -ErrorAction SilentlyContinue).Status ''
